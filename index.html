@@ -18,6 +18,8 @@ nav{display:flex;gap:6px;flex:1;flex-wrap:wrap}
 button{font:inherit;color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 12px;cursor:pointer;min-height:36px}
 button:hover{border-color:var(--accent)}
 button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button:disabled{opacity:.45;cursor:default}
+button:disabled:hover{border-color:var(--line)}
 button.primary{background:var(--accent);color:var(--accent-fg);border-color:var(--accent);font-weight:700}
 nav button{display:flex;flex-direction:column;align-items:flex-start;line-height:1.2;padding:5px 10px}
 nav button small{color:var(--muted);font-size:11px}
@@ -73,7 +75,29 @@ canvas:active{cursor:grabbing}
 .clear{font-size:36px;font-weight:800;letter-spacing:.1em;color:var(--accent);margin:0}
 .newskin{display:flex;align-items:center;gap:10px;justify-content:center;margin:4px 0 12px;padding:8px;border-radius:10px;border:1px dashed var(--accent);font-weight:700}
 .newskin[hidden]{display:none}
-@media (max-width:520px){.mstages{grid-template-columns:1fr}.mskins{grid-template-columns:repeat(2,1fr)}.menu h2{font-size:22px}}
+/* 難易度のしるし(Lv と難易度名) */
+.lvb{display:inline-block;white-space:nowrap;flex:none;font-size:11px;font-weight:700;padding:1px 7px;border-radius:999px;color:#fff;background:var(--lvc,#888);letter-spacing:.04em}
+.lv0{--lvc:#6b7a90}.lv1{--lvc:#2f9e5b}.lv2{--lvc:#2b7fd0}.lv3{--lvc:#d08a12}.lv4{--lvc:#d24a2b}.lv5{--lvc:#8b3fd1}
+.mstages .tut{grid-column:1/-1;flex-direction:row;align-items:center;gap:10px;border-style:dashed}
+.mstages .tut span.t{display:flex;flex-direction:column;gap:2px}
+.mbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:16px;position:sticky;bottom:-20px;background:var(--card);padding:10px 0 12px;border-top:1px solid var(--line);z-index:1}
+.mbar .grow{flex:1}
+.skinbtn{display:flex;align-items:center;gap:8px;padding:5px 12px 5px 6px}
+.skinbtn .sw{width:26px;height:26px}
+.skinbtn small{color:var(--muted);font-size:11px}
+.cnt{color:var(--muted);font-size:13px;margin:2px 0 10px}
+/* 遊び方 */
+.howto{width:min(460px,100%);text-align:left}
+.howto svg{display:block;width:100%;height:auto;max-height:170px;margin:8px 0 6px;background:var(--bg);border-radius:10px}
+.howto h3{margin:6px 0 4px;font-size:17px;color:var(--fg)}
+.howto p{margin:0 0 10px;line-height:1.6}
+.dots{display:flex;gap:6px;justify-content:center;margin:4px 0 12px}
+.dots i{width:8px;height:8px;border-radius:50%;background:var(--line)}.dots i.on{background:var(--accent)}
+/* チュートリアルの案内 */
+#coach{position:absolute;left:50%;top:92px;transform:translateX(-50%);width:min(560px,calc(100% - 20px));background:var(--card);border:2px solid var(--accent);border-radius:12px;padding:8px 14px;font-size:14px;line-height:1.5;pointer-events:none;box-shadow:0 4px 14px rgba(0,0,0,.18)}
+#coach[hidden]{display:none}
+#coach b{color:var(--accent)}
+@media (max-width:520px){.mstages{grid-template-columns:1fr}.mskins{grid-template-columns:repeat(2,1fr)}.menu h2{font-size:22px}#coach{top:118px;font-size:13px}}
 @media (prefers-reduced-motion:reduce){.pop{animation:none}}
 </style>
 </head>
@@ -94,6 +118,7 @@ canvas:active{cursor:grabbing}
       <div>最高<b id="best">1</b></div>
     </div>
     <div id="toast"></div>
+    <div id="coach" hidden></div>
     <div id="grav" title="重力の向き" hidden><svg viewBox="0 0 40 40" width="40" height="40" aria-hidden="true"><circle cx="20" cy="20" r="18" fill="var(--card)" stroke="var(--line)"/><path id="garrow" d="M20 8v20m-7-7 7 7 7-7" stroke="var(--accent)" stroke-width="3.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg><span>重力</span></div>
     <div id="hint">ドラッグで球をどの向きにも回す(矢印キー / WASD、Q・E と 2 本指でひねる、スマホはジャイロも可)。番号順にコースをたどってゴール(G)へ。落ちたら球の底のスタート口(S)へ転がして戻る。</div>
     <div id="actions">
@@ -122,10 +147,29 @@ canvas:active{cursor:grabbing}
         <p class="sub">透明な球を回して、玉を番号順にゴール(G)まで運ぼう。</p>
         <h3>ステージ</h3>
         <div id="mstages" class="mstages"></div>
-        <h3>ボールのスキン(ステージをクリアすると増えます)</h3>
-        <div id="mskins" class="mskins"></div>
-        <div class="row" style="margin-top:16px"><button id="mstart" class="primary big">スタート</button></div>
+        <div class="mbar">
+          <button id="mskinBtn" class="skinbtn"><span id="mskinSw" class="sw"></span><span>スキン変更<br><small id="mskinName"></small></span></button>
+          <button id="mhow">遊び方</button>
+          <span class="grow"></span>
+          <button id="mstart" class="primary big">スタート</button>
+        </div>
         <p class="help">ドラッグで球をどの向きにも回す / 矢印キー・WASD・Q・E / スマホは「ジャイロ」ボタンで傾けて操作。落ちたら球の底のスタート口(S)へ転がして戻る。</p>
+      </div>
+    </div>
+    <div id="skins" class="overlay" hidden>
+      <div class="card menu pop" role="dialog" aria-labelledby="skt">
+        <h2 id="skt">ボールのスキン</h2>
+        <p id="skcnt" class="cnt"></p>
+        <div id="mskins" class="mskins"></div>
+        <p class="help">ステージをクリアするともらえます。★ は「到達点から」を使わずにクリア(ノーリトライ)でもらえる特別なスキンです。</p>
+        <div class="row mbar" style="justify-content:center"><button id="skback" class="primary">決定してメニューへ</button></div>
+      </div>
+    </div>
+    <div id="howto" class="overlay" hidden>
+      <div class="card howto pop" role="dialog" aria-labelledby="hwt">
+        <div id="hwbody"></div>
+        <div id="hwdots" class="dots"></div>
+        <div class="row"><button id="hwprev">戻る</button><button id="hwskip">閉じる</button><button id="hwnext" class="primary">次へ</button></div>
       </div>
     </div>
   </main>
@@ -311,14 +355,14 @@ function shellStage(c){return()=>{
 //            rings=輪くぐり / wave=波打つ溝 / holes=穴あき板 / tunnel=トンネル / zig(オプション)=左右にくねる /
 //            corner=曲がり角 / bend=壁へ立ち上がる(壁が床になる) / rim=外殻に沿う道 / goal=ゴールの受け皿
 const STAGES=[
- {name:'やさしい',lv:1,note:'広い溝・高めの壁・壁を上る 4 回',build:makeStage({seed:11,n:50,wt:{S:1.6,T:0.5,P:0.3,D:0.3},lim:{P:5,D:2},
+ {name:'はじめての迷路',lv:1,note:'広い溝・高めの壁・壁を上る 4 回',build:makeStage({seed:11,n:50,wt:{S:1.6,T:0.5,P:0.3,D:0.3},lim:{P:5,D:2},
    base:{w:1.15,rail:0.3},turn:{w:1.2,rail:0.35},bend:{w:1.2,rail:0.4},rampRail:0.4,
    pal:[['groove'],['wave',{amp:0.1,lam:2.0}],['rings',{rho:0.66,gap:1.3}],['tunnel'],['groove',{zig:0.3}],['holes',{w:1.8,rail:0.3}],['groove'],['ladder'],['groove']]})},
- {name:'ふつう',lv:2,note:'壁を上る 9 回・縦穴・穴あき板',build:makeStage({seed:23,n:58,wt:{S:1.5,T:0.5,P:0.6,D:0.4},lim:{P:10,D:3},
+ {name:'格子の迷路',lv:2,note:'壁を上る 9 回・縦穴・穴あき板',build:makeStage({seed:23,n:58,wt:{S:1.5,T:0.5,P:0.6,D:0.4},lim:{P:10,D:3},
    base:{w:0.95,rail:0.22},turn:{w:1.0,rail:0.28},bend:{w:1.0,rail:0.32},rampRail:0.32,
    pal:[['groove'],['twin'],['holes',{w:1.6,rail:0.2}],['rings',{rho:0.55,gap:1.1}],['wave',{amp:0.1,lam:2.0}],['ladder'],['tunnel'],
         ['groove',{zig:0.35}],['open',{w:0.8,rail:0.06}],['beam',{w:0.6,rail:0}],['twin'],['groove']]})},
- {name:'むずかしい',lv:3,note:'らせん 2 周(宙返り 2 つ)から、上の格子迷路(壁を上る・縦穴・綱渡り)へ',build(){
+ {name:'らせんと格子',lv:3,note:'らせん 2 周(宙返り 2 つ)から、上の格子迷路(壁を上る・縦穴・綱渡り)へ',build(){
    const t=T0(0.85,0.16);rampSpiral(t,0.2);
    const L={w:0.9,rail:0.2};
    orbit(t,0,0,1).seq([
@@ -371,8 +415,15 @@ const STAGES=[
    paramPath(t,shellSpiralF(1,2.6,15,70),[['rim'],['twin'],['rings',{rho:0.5,gap:1.0}],['rim',{zig:0.25}],['ladder',{rail:0.1}],['wave',{amp:0.12,lam:2.0}],['twin'],['rim',{w:0.7,rail:0.1}],
      ['rings',{rho:0.5,gap:1.0}],['rim'],['twin'],['rim',{w:0.7,rail:0.1}],['ladder',{rail:0.1}],['rim'],['rim',{zig:0.25}],['rim']],{w:0.9,rail:0.18,thin:true});
    t.leg('goal',{w:1.4,rail:0.35,thin:true}).go(1.4);
-   return t;}}
+   return t;}},
+ // チュートリアル: 短い格子の道(曲がり角・壁を上る所を少しだけ)。画面の上に操作の案内を出す
+ {name:'チュートリアル',lv:0,tut:true,note:'短いコースで操作を覚える。画面の案内に沿って進もう',build:makeStage({seed:5,n:12,wt:{S:2,T:0.7,P:1.2,D:0},lim:{P:1,D:0},
+   base:{w:1.3,rail:0.4},turn:{w:1.3,rail:0.42},bend:{w:1.3,rail:0.45},rampRail:0.45,
+   pal:[['groove'],['groove'],['wave',{amp:0.08,lam:2.0}],['groove']]})}
 ];
+// 難易度の名前(Lv0 はチュートリアル)
+const DIFF=['練習','入門','初級','中級','上級','達人'];
+const lvTag=s=>'<span class="lvb lv'+s.lv+'">Lv'+s.lv+' '+DIFF[s.lv]+'</span>';
 
 /* ===== three.js ===== */
 const cv=document.getElementById('cv');
@@ -790,20 +841,70 @@ function applySkin(id){const sk=SKINS.find(k=>k.id===id&&unlocked(k))||SKINS[0];
 let paused=true,menuStage=0;
 const ORDER=STAGES.map((s,i)=>i).sort((a,b)=>STAGES[a].lv-STAGES[b].lv||a-b);   // 表示はレベル順
 function buildNav(){
-  $('curstage').textContent='Lv'+S.lv+' '+S.name;
+  $('curstage').innerHTML=lvTag(S)+' '+S.name;
   const ms=$('mstages');ms.innerHTML='';
   ORDER.forEach(i=>{const s=STAGES[i];const b=document.createElement('button');b.setAttribute('aria-pressed',i===menuStage);
     const bt=(best[i]?'ベスト '+fmt(best[i].time)+'(落下 '+best[i].falls+')':'未クリア')+(save.pure&&save.pure[i]?' ★ノーリトライ':'');
-    b.innerHTML='<b>Lv'+s.lv+' '+s.name+'</b><small>'+s.note+'</small><small>'+bt+'</small>';
-    b.onclick=()=>{menuStage=i;buildNav();};ms.appendChild(b);});
+    if(s.tut){b.className='tut';b.innerHTML=lvTag(s)+'<span class="t"><b>'+s.name+(save.tutDone?' <small>✓ 修了</small>':'')+'</b><small>'+s.note+'</small></span>';}
+    else b.innerHTML=lvTag(s)+'<b>'+s.name+'</b><small>'+s.note+'</small><small>'+bt+'</small>';
+    b.onclick=()=>{menuStage=i;buildNav();};b.ondblclick=()=>startGame(i);ms.appendChild(b);});
+  // メニューには今のスキンと「スキン変更」だけを出す。一覧は別画面
+  const cur=SKINS.find(k=>k.id===save.skin)||SKINS[0];
+  $('mskinSw').style.background=cur.css;$('mskinName').textContent=cur.name;
+  buildSkins();
+}
+function buildSkins(){
   const sk=$('mskins');sk.innerHTML='';
   SKINS.forEach(k=>{const b=document.createElement('button');const ok=unlocked(k);b.disabled=!ok;b.setAttribute('aria-pressed',save.skin===k.id);
-    b.innerHTML='<span class="sw" style="background:'+k.css+'"></span>'+k.name+'<small>'+(ok?'使える':'Lv'+STAGES[k.need].lv+' '+STAGES[k.need].name+(k.pure?'をノーリトライ':'を')+'クリア')+'</small>';
+    b.innerHTML='<span class="sw" style="background:'+k.css+'"></span>'+k.name+(k.pure?' ★':'')+'<small>'+(ok?(save.skin===k.id?'使用中':'使える'):'Lv'+STAGES[k.need].lv+' '+STAGES[k.need].name+(k.pure?'をノーリトライ':'を')+'クリア')+'</small>';
     b.onclick=()=>{applySkin(k.id);saveSave();buildNav();};sk.appendChild(b);});
+  $('skcnt').textContent=SKINS.filter(unlocked).length+' / '+SKINS.length+' 個 手に入れた';
 }
-function openMenu(){paused=true;menuStage=stageIdx;$('result').hidden=true;$('menu').hidden=false;buildNav();}
-function startGame(i){$('menu').hidden=true;paused=false;buildStage(i);buildNav();}
+function openMenu(){paused=true;menuStage=stageIdx;$('result').hidden=true;$('skins').hidden=true;$('howto').hidden=true;$('menu').hidden=false;buildNav();}
+function startGame(i){$('menu').hidden=true;$('skins').hidden=true;$('howto').hidden=true;paused=false;buildStage(i);buildNav();}
 $('menuBtn').onclick=openMenu;$('toMenu').onclick=openMenu;$('mstart').onclick=()=>startGame(menuStage);
+$('mskinBtn').onclick=()=>{$('menu').hidden=true;$('skins').hidden=false;buildSkins();};
+$('skback').onclick=()=>{$('skins').hidden=true;$('menu').hidden=false;buildNav();};
+/* ----- 遊び方(4 ページ)。初めて開いたときは自動で出す ----- */
+const SV=(body)=>'<svg viewBox="0 0 320 150" aria-hidden="true">'+body+'</svg>';
+const HOWTO=[
+  {h:'球を回して、玉を転がす',p:'画面をドラッグすると、透明な球がどの向きにも回ります(PC は矢印キー・WASD、ひねりは Q・E。スマホは 2 本指でひねる、「ジャイロ」で傾けて操作)。球が傾くと、中の玉が下へ転がります。',
+   s:SV('<circle cx="160" cy="84" r="52" fill="none" stroke="var(--line)" stroke-width="3"/><path d="M118 76l84 18" stroke="var(--muted)" stroke-width="7" stroke-linecap="round"/><circle cx="182" cy="81" r="8" fill="var(--accent)"/><path d="M193 84l12 3" stroke="var(--accent)" stroke-width="2.5" stroke-dasharray="3 3"/><path d="M98 48a74 74 0 0 1 124 0" stroke="var(--accent)" stroke-width="4" fill="none" stroke-linecap="round"/><path d="M212 37l10 12-16 3" stroke="var(--accent)" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M246 96l0 26 7-6 5 11 5-2-5-11 9-1z" fill="var(--fg)" stroke="var(--card)" stroke-width="1.5"/><text x="20" y="146" font-size="13" fill="var(--muted)">ドラッグで球を傾ける → 玉が下へ転がる</text>')},
+  {h:'番号の順に、ゴール(G)へ',p:'コースには番号が振ってあります。1 から順にたどり、最後の受け皿(G)に玉を入れたらクリア。いまの区間と、いちばん先まで進んだ区間(最高)は左上に出ます。',
+   s:SV('<path d="M30 110h80v-60h90v40h90" stroke="var(--muted)" stroke-width="12" fill="none" stroke-linejoin="round"/><g font-size="14" font-weight="700" fill="var(--fg)"><text x="60" y="100">1</text><text x="122" y="84">2</text><text x="150" y="42">3</text><text x="230" y="82">4</text></g><circle cx="45" cy="110" r="7" fill="var(--accent)"/><rect x="278" y="76" width="30" height="28" rx="6" fill="var(--ok)"/><text x="287" y="96" font-size="15" font-weight="800" fill="#fff">G</text>')},
+  {h:'突き当たりの壁が、次の床になる',p:'道の突き当たりの壁は、そのまま次の通路です。球を 90° 回して壁を下に向けると、壁だった所が床になって先へ進めます。らせん・宙返り・外殻に沿った道もあります。',
+   s:SV('<path d="M40 120h120v-90" stroke="var(--muted)" stroke-width="12" fill="none" stroke-linejoin="round"/><circle cx="140" cy="106" r="8" fill="var(--accent)"/><path d="M190 60a40 40 0 0 1 60 40" stroke="var(--accent)" stroke-width="4" fill="none" stroke-linecap="round"/><path d="M244 88l7 13 8-12" stroke="var(--accent)" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/><text x="196" y="138" font-size="13" fill="var(--muted)">90° 回すと 壁 → 床</text>')},
+  {h:'落ちても、底から戻れる',p:'コースから落ちた玉は、球を回して底のスタート口(S)へ転がせば、また 1 から登れます。急ぐときは「到達点から(+10 秒)」で最高区間の入口へ戻れます。使わずにクリアすると ★ の特別なスキンがもらえます。',
+   s:SV('<circle cx="160" cy="70" r="62" fill="none" stroke="var(--line)" stroke-width="3"/><path d="M120 40h60" stroke="var(--muted)" stroke-width="8" stroke-linecap="round"/><path d="M150 50q10 40 8 70" stroke="var(--accent)" stroke-width="3" stroke-dasharray="5 5" fill="none"/><circle cx="158" cy="122" r="8" fill="var(--accent)"/><text x="176" y="128" font-size="15" font-weight="800" fill="var(--fg)">S</text>')}
+];
+let hwPage=0;
+function showHowto(p){hwPage=clamp(p,0,HOWTO.length-1);const h=HOWTO[hwPage];
+  $('hwbody').innerHTML='<p class="cnt">遊び方 '+(hwPage+1)+' / '+HOWTO.length+'</p><h3 id="hwt">'+h.h+'</h3>'+h.s+'<p>'+h.p+'</p>';
+  $('hwdots').innerHTML=HOWTO.map((_,i)=>'<i class="'+(i===hwPage?'on':'')+'"></i>').join('');
+  $('hwprev').disabled=hwPage===0;const last=hwPage===HOWTO.length-1;
+  $('hwnext').textContent=last?(save.tutDone?'メニューへ':'チュートリアルを遊ぶ'):'次へ';$('hwskip').hidden=last;}
+function openHowto(){paused=true;$('menu').hidden=true;$('result').hidden=true;$('howto').hidden=false;save.howto=true;saveSave();showHowto(0);}
+function closeHowto(){$('howto').hidden=true;openMenu();}
+$('mhow').onclick=openHowto;$('hwprev').onclick=()=>showHowto(hwPage-1);$('hwskip').onclick=closeHowto;
+$('hwnext').onclick=()=>{if(hwPage<HOWTO.length-1)return showHowto(hwPage+1);if(save.tutDone)closeHowto();else startGame(TUT);};
+const TUT=STAGES.findIndex(s=>s.tut);
+/* ----- チュートリアルの案内: 今いる区間の種類と状態に合わせて 1 行出す ----- */
+let coachLast='';
+const TOUCH=!!(window.matchMedia&&matchMedia('(pointer:coarse)').matches);
+function coachText(){
+  if(!S.tut||paused||st.finished)return '';
+  const n=legs.length-1,ty=legs[st.cur]&&legs[st.cur].type;
+  if(st.fallen)return '<b>落ちた!</b> 球を回して、玉を球の底のスタート口(S)へ転がそう。S からまた登れる。急ぐときは「到達点から」';
+  if(st.cur>=n-1)return '<b>あと少し!</b> ゴール(G)の受け皿に玉を入れたらクリア';
+  if(st.cur<=0)return TOUCH?'<b>① 球を回す</b> 画面を指でなぞって球を傾け、玉を坂の奥へ転がそう(「ジャイロ」でスマホを傾けても動かせる)'
+    :'<b>① 球を回す</b> 画面をドラッグ(矢印キー・WASD でも可)して球を傾け、玉を坂の奥へ転がそう';
+  if(st.cur===1)return '<b>② 壁が床になる</b> 坂の先の壁が次の床。球を大きく回して、壁を下に向けよう';
+  if(ty==='bend')return '<b>壁を上る所</b> 突き当たりの壁が床になるまで球を回そう。回しすぎたら少し戻す';
+  if(ty==='corner')return '<b>曲がり角</b> 球を左右にひねって(Q・E / 2 本指)、行きたい向きを下り坂にしよう';
+  if(st.falls>0&&st.cur<4)return '<b>その調子</b> 落ちても S から何度でも戻れる。番号の順にたどろう';
+  return '<b>番号の順に</b> 見づらいときは「向きを戻す」で視点だけ戻せる(玉は動かない)';
+}
+function updateCoach(){const t=coachText();if(t===coachLast)return;coachLast=t;const c=$('coach');c.hidden=!t;if(t)c.innerHTML=t;}
 /* ----- クリアの演出: 紙吹雪 ----- */
 function confetti(){
   if(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches)return;
@@ -823,16 +924,19 @@ function updateHud(){const n=legs.length-1;$('time').textContent=st.t.toFixed(1)
 function onFinish(){
   const prev=best[stageIdx];const isNew=!prev||st.t<prev.time;
   const before=SKINS.filter(unlocked).map(k=>k.id);
-  const pure=!st.usedResume;if(pure){save.pure=save.pure||{};save.pure[stageIdx]=true;saveSave();}   // 「到達点から」を使わずにクリア
+  if(S.tut){save.tutDone=true;saveSave();}
+  const pure=!st.usedResume&&!S.tut;if(pure){save.pure=save.pure||{};save.pure[stageIdx]=true;saveSave();}   // 「到達点から」を使わずにクリア
   if(isNew){best[stageIdx]={time:+st.t.toFixed(2),falls:st.falls};saveBest();}
-  $('rname').textContent='Lv'+S.lv+' '+S.name+'(全 '+(legs.length-1)+' 区間)';$('rtime').textContent=fmt(st.t);$('rfalls').textContent=st.falls+' 回';
+  $('rname').textContent='Lv'+S.lv+' '+DIFF[S.lv]+'「'+S.name+'」(全 '+(legs.length-1)+' 区間)';$('rtime').textContent=fmt(st.t);$('rfalls').textContent=st.falls+' 回';
   $('rbest').innerHTML=fmt(best[stageIdx].time)+(isNew?' <span class="new">新記録!</span>':'');
   const oi=ORDER.indexOf(stageIdx);$('next').style.display=oi<ORDER.length-1?'':'none';
   // 新しいスキン
   const got=SKINS.filter(k=>unlocked(k)&&!before.includes(k.id));const rs=$('rskin');
   let html=pure?'<b>★ ノーリトライ クリア!</b> ':'';
   got.forEach(k=>{html+='<span class="sw" style="background:'+k.css+'"></span>「'+k.name+'」を手に入れた! ';});
-  if(html){rs.hidden=false;rs.innerHTML=html+(got.length?'(メニューで選べます)':'');}else rs.hidden=true;
+  if(html){rs.hidden=false;rs.innerHTML=html+(got.length?'(メニューの「スキン変更」で選べます)':'');}
+  else if(S.tut){rs.hidden=false;rs.textContent='チュートリアル修了! 次は Lv1 入門「'+STAGES[ORDER[ORDER.indexOf(stageIdx)+1]].name+'」へ';}
+  else rs.hidden=true;
   $('result').hidden=false;const card=$('result').firstElementChild;card.classList.remove('pop');void card.offsetWidth;card.classList.add('pop');
   if(!st.bot)confetti();buildNav();
 }
@@ -867,12 +971,12 @@ function render(){
 function frame(now){requestAnimationFrame(frame);
   const dt=Math.min(0.05,(now-last)/1000);last=now;
   if(!paused){if(!st.bot&&!st.finished)applyKeys(dt);acc+=dt;while(acc>=DT){sim(DT);acc-=DT;}}else acc=0;
-  render();updateHud();}
+  render();updateHud();updateCoach();}
 
 /* ===== 検証用フック(window.__mb)。UI からは使わない ===== */
 window.__mb={
   state:()=>({vq:view.q.toArray().map(v=>+v.toFixed(3)),hold:st.hold,used:st.usedResume,dbg:botDbg,om:omega.toArray().map(v=>+v.toFixed(3)),qq:q.toArray().map(v=>+v.toFixed(3)),vrel:+st.vel.clone().sub(V(0,0,0).crossVectors(omega,st.pos)).length().toFixed(2),loc:st.pos.clone().applyQuaternion(qi).toArray().map(v=>+v.toFixed(2)),bi,w:+omega.length().toFixed(2),v:+st.vel.length().toFixed(2),stage:stageIdx,cur:st.cur,best:st.best,n:legs.length-1,falls:st.falls,t:+st.t.toFixed(2),finished:st.finished,fallen:st.fallen,pos:st.pos.toArray().map(v=>+v.toFixed(2))}),
-  load:i=>{$('menu').hidden=true;$('result').hidden=true;paused=false;buildStage(i);buildNav();},
+  load:i=>{$('menu').hidden=true;$('result').hidden=true;$('howto').hidden=true;$('skins').hidden=true;paused=false;buildStage(i);buildNav();},
   menu:()=>openMenu(),
   fx:()=>confetti(),
   // ボットで走らせる(実際の sim と同じ物理)。untilLeg を超えたら止まる
@@ -912,7 +1016,8 @@ window.__mb={
 /* ===== 起動 ===== */
 let saved=null;try{saved=localStorage.getItem('mazeball.theme');}catch(e){}
 setTheme(['light','dark'].includes(saved)?saved:'auto');
-resize();applySkin(save.skin);buildStage(0);buildNav();openMenu();requestAnimationFrame(frame);
+// 何もクリアしていない人は、チュートリアルを選んだ状態で始める。初めての人には遊び方を出す
+resize();applySkin(save.skin);buildStage(save.tutDone||Object.keys(best).length?0:TUT);buildNav();openMenu();if(!save.howto)openHowto();requestAnimationFrame(frame);
 })();
 </script>
 </body>
