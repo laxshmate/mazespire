@@ -29,7 +29,7 @@ canvas:active{cursor:grabbing}
 #hud div{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:4px 10px;font-size:13px;color:var(--muted)}
 #hud b{color:var(--fg);font-variant-numeric:tabular-nums;font-size:16px;margin-left:4px}
 #actions{position:absolute;right:10px;bottom:10px;display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
-#hint{position:absolute;left:10px;bottom:10px;max-width:calc(100% - 420px);font-size:12px;color:var(--muted);pointer-events:none}
+#hint{position:absolute;left:10px;bottom:10px;max-width:calc(100% - 540px);font-size:12px;color:var(--muted);pointer-events:none}
 #toast{position:absolute;top:56px;left:50%;transform:translateX(-50%);background:var(--accent);color:var(--accent-fg);font-weight:700;padding:6px 14px;border-radius:999px;opacity:0;transition:opacity .25s;pointer-events:none;white-space:nowrap}
 #toast.on{opacity:1}
 #result{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.35)}
@@ -40,15 +40,42 @@ canvas:active{cursor:grabbing}
 .card dt{color:var(--muted)}.card dd{margin:0;font-weight:700;font-variant-numeric:tabular-nums}
 .card .row{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
 .new{color:var(--ok);font-weight:700}
-@media (max-width:760px){#hint{max-width:calc(100% - 20px);bottom:56px}}
-@media (max-width:520px){nav{flex-basis:100%;order:3;flex-wrap:nowrap}nav button{flex:1;min-width:0;padding:4px 6px}nav button small{display:none}#theme{margin-left:auto}h1{font-size:16px}header{padding:8px 10px}#actions{left:10px;right:10px}#actions button{padding:6px 9px;font-size:14px}}
+@media (max-width:900px){#hint{max-width:calc(100% - 20px);bottom:56px}}
+@media (max-width:520px){h1{font-size:16px}.cur{font-size:12px}header{padding:8px 10px}#actions{left:10px;right:10px}#hint{bottom:100px}#actions button{padding:6px 9px;font-size:14px}}
+.cur{color:var(--muted);font-size:13px;flex:1}
+.overlay{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(10,14,22,.45);z-index:5;padding:12px;overflow:auto}
+.overlay[hidden]{display:none}
+.menu{width:min(580px,100%);text-align:left;max-height:100%;overflow:auto}
+.menu h2{font-size:28px;margin:0;letter-spacing:.06em}
+.sub{color:var(--muted);margin:4px 0 6px}
+.menu h3{font-size:13px;margin:16px 0 6px;color:var(--muted);font-weight:600}
+.mstages{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.mstages button{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;padding:8px 10px}
+.mstages b{font-size:15px}.mstages small{color:var(--muted);font-size:11px;line-height:1.3}
+.mskins{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.mskins button{display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 4px;font-size:12px}
+.mskins small{color:var(--muted);font-size:10px}
+.mstages button[aria-pressed="true"],.mskins button[aria-pressed="true"]{border-color:var(--accent);box-shadow:inset 0 0 0 2px var(--accent)}
+.mskins button:disabled{opacity:.45;cursor:not-allowed}
+.sw{width:34px;height:34px;border-radius:50%;box-shadow:inset -4px -5px 8px rgba(0,0,0,.35)}
+.big{font-size:18px;padding:10px 30px}
+.help{font-size:12px;color:var(--muted);margin:12px 0 0}
+#fx{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:6}
+.pop{animation:pop .55s cubic-bezier(.2,1.5,.4,1) both}
+@keyframes pop{from{transform:scale(.55);opacity:0}to{transform:scale(1);opacity:1}}
+.clear{font-size:36px;font-weight:800;letter-spacing:.1em;color:var(--accent);margin:0}
+.newskin{display:flex;align-items:center;gap:10px;justify-content:center;margin:4px 0 12px;padding:8px;border-radius:10px;border:1px dashed var(--accent);font-weight:700}
+.newskin[hidden]{display:none}
+@media (max-width:520px){.mstages{grid-template-columns:1fr}.mskins{grid-template-columns:repeat(2,1fr)}.menu h2{font-size:22px}}
+@media (prefers-reduced-motion:reduce){.pop{animation:none}}
 </style>
 </head>
 <body>
 <div id="app">
   <header>
     <h1>迷路ボール</h1>
-    <nav id="stages" aria-label="ステージ選択"></nav>
+    <span id="curstage" class="cur"></span>
+    <button id="menuBtn">メニュー</button>
     <button id="theme" title="テーマ切り替え">テーマ: 自動</button>
   </header>
   <main id="stage">
@@ -60,22 +87,37 @@ canvas:active{cursor:grabbing}
       <div>最高<b id="best">1</b></div>
     </div>
     <div id="toast"></div>
-    <div id="hint">ドラッグで球をどの向きにも回す(矢印キー / WASD、Q・E と 2 本指でひねる)。番号順にコースをたどってゴール(G)へ。落ちたら球の底のスタート口(S)へ転がして戻る。</div>
+    <div id="hint">ドラッグで球をどの向きにも回す(矢印キー / WASD、Q・E と 2 本指でひねる、スマホはジャイロも可)。番号順にコースをたどってゴール(G)へ。落ちたら球の底のスタート口(S)へ転がして戻る。</div>
     <div id="actions">
+      <button id="gyro" aria-pressed="false" title="スマホを傾けて球を回す">ジャイロ: OFF</button>
       <button id="home">向きを戻す</button>
       <button id="resume" title="最高到達区間の入口へ玉を戻す(+10 秒)">到達点から +10秒</button>
       <button id="restart" class="primary">やり直し</button>
     </div>
-    <div id="result" hidden>
-      <div class="card" role="dialog" aria-labelledby="rt">
-        <h2 id="rt">ゴール!</h2>
+    <canvas id="fx" aria-hidden="true"></canvas>
+    <div id="result" class="overlay" hidden>
+      <div class="card pop" role="dialog" aria-labelledby="rt">
+        <h2 id="rt" class="clear">CLEAR!</h2>
         <div id="rname" style="color:var(--muted)"></div>
         <dl>
           <dt>タイム</dt><dd id="rtime"></dd>
           <dt>落下回数</dt><dd id="rfalls"></dd>
           <dt>ベスト</dt><dd id="rbest"></dd>
         </dl>
-        <div class="row"><button id="again">もう一度</button><button id="next" class="primary">次のステージ</button></div>
+        <div id="rskin" class="newskin" hidden></div>
+        <div class="row"><button id="again">もう一度</button><button id="toMenu">メニュー</button><button id="next" class="primary">次のステージ</button></div>
+      </div>
+    </div>
+    <div id="menu" class="overlay">
+      <div class="card menu pop" role="dialog" aria-labelledby="mt">
+        <h2 id="mt">迷路ボール</h2>
+        <p class="sub">透明な球を回して、玉を番号順にゴール(G)まで運ぼう。</p>
+        <h3>ステージ</h3>
+        <div id="mstages" class="mstages"></div>
+        <h3>ボールのスキン(ステージをクリアすると増えます)</h3>
+        <div id="mskins" class="mskins"></div>
+        <div class="row" style="margin-top:16px"><button id="mstart" class="primary big">スタート</button></div>
+        <p class="help">ドラッグで球をどの向きにも回す / 矢印キー・WASD・Q・E / スマホは「ジャイロ」ボタンで傾けて操作。落ちたら球の底のスタート口(S)へ転がして戻る。</p>
       </div>
     </div>
   </main>
@@ -104,7 +146,7 @@ const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 class Turtle{
   constructor(P,F,U){this.P=P.clone();this.F=F.clone().normalize();this.U=U.clone().normalize();this.legs=[];this.cur=null;}
   fr(){return{P:this.P.clone(),F:this.F.clone(),U:this.U.clone()};}
-  leg(type,o={}){this.cur=Object.assign({type,w:0.9,rail:0.12},o,{fr:[this.fr()]});this.legs.push(this.cur);return this;}
+  leg(type,o={}){this.cur=Object.assign({type,w:this.dw||0.9,rail:this.dr??0.12},o,{fr:[this.fr()]});this.legs.push(this.cur);return this;}
   // len 進む間に yaw(左へ曲がる)/pitch(上へ反る)/roll(右へひねる)/wyaw(球の縦軸まわり)を均等にかける。shift は横ずれ/長さ
   go(len,o={}){
     const n=Math.max(1,Math.ceil(len/0.05)),ds=len/n,q=new THREE.Quaternion(),tq=new THREE.Quaternion(),Rv=V(0,0,0),WY=V(0,1,0);
@@ -151,8 +193,9 @@ function orbit(t,cx,cz,dir){
     leg(type,dth,dy,o={},r1=null){t.leg(type,o);gen(dth,dy,r1,true);return this;},
     gap(dth,dy,r1=null){gen(dth,dy,r1,false);return this;},
     // 種類の並び seq を、合計 dθ・dy・終わりの半径 r1 に均等に割り振る
-    seq(list,dth,dy,r1){const P=t.P,r0=Math.hypot(P.x-cx,P.z-cz),n=list.length;
-      list.forEach((it,k)=>{const rr=r0+(r1-r0)*(k+1)/n;if(it[0]==='gap'){this.gap(it[1],it[2]);return;}this.leg(it[0],dth/n,dy/n,it[1]||{},rr);});return this;}
+    seq(list,dth,dy,r1){const P=t.P;let r0=Math.hypot(P.x-cx,P.z-cz),n=list.filter(it=>it[0]!=='gap'&&it[0][0]!=='@').length;let k=0;
+      list.forEach(it=>{if(it[0]==='gap'){this.gap(it[1],it[2]);return;}if(it[0][0]==='@'){const rb=Math.hypot(t.P.x-cx,t.P.z-cz);GIM[it[0].slice(1)](t,it[1]||{},dir);const d=Math.hypot(t.P.x-cx,t.P.z-cz)-rb;r0+=d;r1+=d;return;}
+        k++;this.leg(it[0],dth/n,dy/n,it[1]||{},r0+(r1-r0)*k/n);});return this;}
   };
 }
 
@@ -161,59 +204,86 @@ function orbit(t,cx,cz,dir){
    落ちた玉は球を回して底のスタート口へ転がせばコースに戻れる。 */
 // スタート口 S = 外殻の底の丸い範囲(半径 PORT_R)。ここは外殻そのものがコースの一部として扱われる
 const PORT_R=1.25;
-function T0(){return new Turtle(V(-0.66,-R,0),V(1,0,0),V(0,1,0));}
+function T0(w=0.9,rail=0.12){const t=new Turtle(V(-0.66,-R,0),V(1,0,0),V(0,1,0));t.dw=w;t.dr=rail;return t;}
 function ramp(t,rail){
   t.leg('port',{w:1.4,rail:0}).go(0.66);
   t.leg('groove',{w:1.0,rail,w0:2.4,taper:2.2}).go(2.2,{pitch:18}).go(6.6,{wyaw:-180}).go(1.0,{pitch:-13});
 }
 // 区間の種類: groove=低い溝 / open=壁なしの橋 / beam=細い梁 / twin=2 本レール / ladder=はしご / rings=輪くぐり
-//            wave=波打つ溝 / stairs=段差 / loop=宙返り / zig(オプション)=左右にくねる / goal=ゴールの受け皿
-const CONN={w:1.0,rail:0.2};   // らせん同士のつなぎは広め・高めの溝
+//            wave=波打つ溝 / stairs=段差 / zig(オプション)=左右にくねる / goal=ゴールの受け皿
+// 立体ギミック(球を大きく回さないと通れない):
+//   loop=宙返り / loop2=2 連宙返り / twist=ひねり(道が軸まわりに 1 回転) /
+//   immel=宙返り U ターン(半宙返り+半ひねりで向きが逆になり 1 段上がる) / splits=逆 U ターン(半ひねり+半宙返りで 1 段下がる)
+const CONN={w:1.0,rail:0.22};   // つなぎは広め・高めの溝
+const rXZ=t=>Math.hypot(t.P.x,t.P.z);
+// wyaw の符号: らせんの θ が増える向き(dir=+1)は縦軸まわりの負の回転
+const GIM={
+  loop:(t,o,dir)=>{const r=o.r||0.95;t.ls=-(t.ls||-1);t.leg('loop',o).go(2*Math.PI*r,{pitch:360,shift:-dir*t.ls*(o.shift||0.22)});},  // t.ls: 外・内を交互に
+  loop2:(t,o,dir)=>{const r=o.r||0.95;t.leg('loop2',o).go(4*Math.PI*r,{pitch:720,shift:-dir*(o.shift||0.2)});},
+  twist:(t,o,dir)=>{const L=o.len||4.4;t.leg('twist',o).go(L,{roll:360*(o.turns||1),wyaw:-dir*L/rXZ(t)/D2R});},
+};
+// 宙返り U ターン: 上へ半宙返り(h があれば途中に垂直の壁)→ 逆さのまま半ひねりで起き上がる。向きが逆になり上の段へ
+function immel(t,o={},ndir){const r=o.r||0.9,h=o.h||0,L=o.rollLen||2.4;t.leg('immel',o);
+  if(h)t.go(Math.PI*r/2,{pitch:90}).go(h).go(Math.PI*r/2,{pitch:90});else t.go(Math.PI*r,{pitch:180});
+  t.go(L,{roll:180,wyaw:-ndir*L/rXZ(t)/D2R});}
+// 逆 U ターン: 半ひねりで逆さになり、下へ半宙返り。向きが逆になり下の段へ
+// 中央の立体ギミック: つなぎ → 2 連宙返り(+x へ 2.5 ずれる)→ まっすぐ(むずかしいは ひねり)→ 内側のらせん
+function center(t,y,o,opt={}){t.to('groove',V(-0.3,y,1.2),V(0,0,-1),CONN);
+  // 2 連宙返り: 1 回ごとに +x へ 1.26 ずれる宙返りを 2 つ(間に短いまっすぐ)
+  t.leg('loop',o).go(2*Math.PI*0.95,{pitch:360,shift:0.21});t.leg('groove',CONN).go(1.0);t.leg('loop',o).go(2*Math.PI*0.95,{pitch:360,shift:0.21});
+  // 2 連宙返りの出口 (2.2, y, 1.2) から -z へまっすぐ → 内側のらせん(dir=-1)の θ=0 にそのまま入る
+  t.leg('groove',CONN).go(0.2);}
+function splitS(t,o={}){const r=o.r||0.9,L=o.rollLen||2.4;t.leg('splits',o).go(L,{roll:180}).go(Math.PI*r,{pitch:180});}
 const STAGES=[
- {name:'やさしい',note:'広い溝・らせん 1 周',build(){
-   const t=T0();ramp(t,0.22);
-   const W={w:1.1,rail:0.16};
+ {name:'やさしい',note:'広い溝・高めの壁・らせん 3 周+内側 2 周',build(){
+   const t=T0(1.1,0.3);ramp(t,0.3);
+   const W={w:1.1,rail:0.3},R2={...W,rho:0.66,gap:1.3},WV={...W,amp:0.1,lam:2.0};
    orbit(t,0,0,1).seq([
-     ['groove',W],['wave',{...W,amp:0.1,lam:2.0}],['rings',{...W,rho:0.66,gap:1.3}],['groove',{...W,zig:0.35}],
-     ['open',{w:1.2,rail:0}],['ladder',W],['groove',W],['wave',{...W,amp:0.1,lam:2.0}],['rings',{...W,rho:0.66,gap:1.3}],
-     ['twin',{}],['groove',{...W,zig:0.35}]
-   ],420,2.0,4.4);
-   t.to('groove',V(-0.6,-4.85,-0.9),V(1,0,0),W);
+     ['groove',W],['wave',WV],['rings',R2],['groove',{...W,zig:0.35}],['open',{w:1.2,rail:0.1}],['ladder',W],['groove',W],
+     ['wave',WV],['rings',R2],['twin',{}],['groove',{...W,zig:0.35}],['stairs',{...W,step:2}],['groove',W],['twin',{}],
+     ['wave',{...WV,zig:0.3}],['rings',R2],['ladder',W],['open',{w:1.0,rail:0.1}],['groove',{...W,zig:0.35}],['wave',WV],
+     ['twin',{}],['groove',W],['rings',R2],['ladder',W],['wave',WV],['groove',{...W,zig:0.35}],['twin',{}],['groove',W]
+   ],917,7.0,4.8);
+   t.to('groove',V(0.7,0.1,0),V(0,0,1),{w:1.2,rail:0.35});
+   t.leg('loop',{w:1.2,rail:0.4}).go(2*Math.PI*1.0,{pitch:360,shift:-0.24});   // 広い宙返り 1 つ(+x へずれて内側のらせん θ=0 へ)
+   orbit(t,0,0,1).seq([
+     ['groove',W],['stairs',{...W,step:2}],['rings',R2],['wave',WV],['twin',{}],['groove',{...W,zig:0.3}],['stairs',{...W,step:2}],
+     ['ladder',W],['open',{w:1.1,rail:0.1}],['rings',R2],['twin',{}],['wave',WV],['stairs',{...W,step:2}],['groove',W]
+   ],720,-4.4,2.2);
    t.leg('goal',{w:1.4,rail:0.35}).go(1.4);
    return t;}},
- {name:'ふつう',note:'2 重らせん・宙返り',build(){
-   const t=T0();ramp(t,0.18);
+ {name:'ふつう',note:'宙返り・2 連宙返り・らせん 3 周+内側 2 周',build(){
+   const t=T0(0.9,0.22);ramp(t,0.24);
+   const L={w:0.95,rail:0.24};
    orbit(t,0,0,1).seq([
      ['groove'],['twin'],['wave',{amp:0.1,lam:2.0}],['rings',{rho:0.55,gap:1.1}],['groove',{zig:0.4}],['ladder'],
-     ['open',{w:0.75,rail:0}],['groove'],['twin'],['wave',{amp:0.1,lam:2.0,zig:0.3}],['rings',{rho:0.52,gap:1.0}],
-     ['ladder',{rail:0}],['beam',{w:0.5,rail:0}],['twin'],['groove',{zig:0.4}],['wave',{amp:0.1,lam:2.0}]
-   ],700,5.2,4.8);
-   t.to('groove',V(-2.4,-0.9,1.6),V(0,0,-1),CONN);
-   t.leg('loop',{w:0.9,rail:0.14}).go(6.6,{pitch:360,shift:0.21});
-   t.to('groove',V(0,-1.0,-2.1),V(1,0,0),CONN);
-   orbit(t,0,0,1).seq([
-     ['stairs',{step:2}],['twin'],['rings',{rho:0.55,gap:1.0}],['groove',{zig:0.35}],['open',{w:0.7,rail:0}],['stairs',{step:2}]
-   ],400,-2.6,2.1);
-   t.to('groove',V(0.9,-3.7,0.6),V(0,0,1),CONN);
+     ['open',{w:0.8,rail:0.06}],['twin'],['groove'],['wave',{amp:0.1,lam:2.0,zig:0.3}],['rings',{rho:0.52,gap:1.0}],['beam',{w:0.55,rail:0}],
+     ['stairs',{step:2}],['twin'],['groove',{zig:0.4}],['ladder'],['open',{w:0.75,rail:0.06}],['wave',{amp:0.1,lam:2.0}],
+     ['twin'],['groove'],['@loop',L],['rings',{rho:0.52,gap:1.0}],['ladder'],['groove',{zig:0.35}],['@loop',L],['groove'],['twin'],['wave',{amp:0.1,lam:2.0}]
+   ],1097,8.4,4.6);
+   center(t,1.6,L);
+   orbit(t,0,0,-1).seq([
+     ['stairs',{step:2}],['twin'],['rings',{rho:0.55,gap:1.0}],['groove',{zig:0.35}],['open',{w:0.75,rail:0.06}],['stairs',{step:2}],
+     ['wave',{amp:0.1,lam:2.0}],['groove',{w:1.0,rail:0.28}],['rings',{rho:0.6,gap:1.1,w:1.0,rail:0.28}],['groove',{zig:0.35,w:1.0,rail:0.28}],['stairs',{step:2,w:1.0,rail:0.28}],['rings',{rho:0.6,gap:1.1,w:1.0,rail:0.28}],['groove',{w:1.0,rail:0.28}]
+   ],720,-5.0,2.2);
    t.leg('goal',{w:1.4,rail:0.35}).go(1.4);
    return t;}},
- {name:'むずかしい',note:'細い梁・段落ち・3 重らせん',build(){
-   const t=T0();ramp(t,0.14);
+ {name:'むずかしい',note:'細い梁・段落ち・宙返り 5 つ',build(){
+   const t=T0(0.85,0.12);ramp(t,0.14);
+   const L={w:0.85,rail:0.18};
    orbit(t,0,0,1).seq([
-     ['groove',{w:0.85}],['twin'],['rings',{rho:0.48,gap:1.0}],['groove',{zig:0.4}],['ladder',{rail:0}],['beam',{w:0.48,rail:0}],
+     ['groove'],['twin'],['rings',{rho:0.48,gap:1.0}],['groove',{zig:0.4}],['ladder',{rail:0.12}],['beam',{w:0.52,rail:0}],
      ['wave',{amp:0.13,lam:2.0}],['twin'],['open',{w:0.6,rail:0}],['rings',{rho:0.46,gap:0.9}],['wave',{amp:0.1,lam:2.0,zig:0.4}],['ladder',{rail:0}],
      ['groove',{w:0.8}],['beam',{w:0.48,rail:0}],['twin'],['wave',{amp:0.13,lam:2.0}],['rings',{rho:0.46,gap:0.9}],['open',{w:0.65,rail:0}],
-     ['groove',{zig:0.45}],['ladder',{rail:0}],['twin'],['beam',{w:0.48,rail:0}],['wave',{amp:0.13,lam:2.0}],['groove',{w:0.8}]
-   ],1060,8.3,5.3);
-   t.to('groove',V(-1.2,2.0,4.5),V(-1,0,-0.3),CONN);
-   t.to('groove',V(-3.1,2.6,1.3),V(0,0,-1),CONN);
-   t.leg('loop',{w:0.85,rail:0.18}).go(6.6,{pitch:360,shift:0.21});
-   t.to('groove',V(0,2.3,-2.2),V(1,0,0),CONN);
-   orbit(t,0,0,1).seq([
+     ['groove',{zig:0.45}],['@loop',L],['ladder',{rail:0}],['twin'],['beam',{w:0.48,rail:0}],['@loop',L],['wave',{amp:0.13,lam:2.0}],
+     ['rings',{rho:0.46,gap:0.9}],['open',{w:0.6,rail:0}],['@loop',L],['twin'],['groove',{w:0.8}]
+   ],1097,8.4,4.7);
+   center(t,1.6,L);
+   orbit(t,0,0,-1).seq([
      ['stairs',{step:2}],['beam',{w:0.48,rail:0}],['gap',10,-0.9],['groove',{w:1.3,rail:0.2}],['twin'],['rings',{rho:0.46,gap:0.95}],
-     ['stairs',{step:2}],['open',{w:0.65,rail:0}],['wave',{amp:0.1,lam:2.0,zig:0.3}],['twin'],['groove',{zig:0.35}],['stairs',{step:2}]
-   ],720,-5.1,2.2);
-   t.to('groove',V(1.0,-3.2,0.6),V(0,0,1),CONN);
+     ['stairs',{step:2}],['open',{w:0.65,rail:0}],['wave',{amp:0.1,lam:2.0,zig:0.3}],['twin'],['rings',{rho:0.5,gap:1.0,rail:0.16}],
+     ['beam',{w:0.52,rail:0}],['stairs',{step:2}],['rings',{rho:0.46,gap:0.9}],['groove']
+   ],720,-5.0,2.2);
    t.leg('goal',{w:1.4,rail:0.35}).go(1.4);
    return t;}}
 ];
@@ -316,7 +386,7 @@ function buildLeg(leg,li){
   const rails=(b,h,ww=w)=>{for(const s of[-1,1])addBox(b.mid.clone().addScaledVector(b.u,(h-T*0.5)/2).addScaledVector(b.r,s*(ww/2+RW/2)),b.f,b.u,b.r,b.L/2+0.05,(h+T*0.5)/2,RW/2,dark,li);};
   let sAcc=0;
   if(leg.type==='stairs'){
-    const st=leg.step||2;const U0=fr[0].U;
+    const st=leg.step||2;const U0=Math.abs(fr[0].U.y)>0.85?V(0,1,0):fr[0].U.clone(); // 段は本当の水平に(坂に沿った「上」だと段にならない)
     for(let k=0;k+1<fr.length;k+=st){const A=fr[k],B=fr[Math.min(k+st,fr.length-1)];
       let f=B.P.clone().sub(A.P);f.addScaledVector(U0,-f.dot(U0));const L=f.length();f.normalize();const r=V(0,0,0).crossVectors(f,U0);
       const mid=A.P.clone().addScaledVector(f,L/2);
@@ -325,19 +395,23 @@ function buildLeg(leg,li){
     return;}
   for(let i=0;i+1<fr.length;i++){
     const b=segBasis(fr[i],fr[i+1]);
+    // 漏斗: 前の区間より細い区間は入口で w0 から少しずつ細くする(壁も前の高さから下げる)
+    const tk=leg.w0?Math.min(1,(sAcc+b.L/2)/leg.taper):1,fh=(leg.r0||0)*(1-tk);
     switch(leg.type){
       case 'twin':{ // 2 本のレール(玉が間に乗る)
+        if(tk<1){const ww=leg.w0+(0.34-leg.w0)*tk;addBox(b.mid.clone().addScaledVector(b.u,-T/2),b.f,b.u,b.r,b.L/2+OV,T/2,ww/2,col,li);if(fh>0.02)rails(b,fh,ww);}
         for(const s of[-1,1])addBox(b.mid.clone().addScaledVector(b.u,-0.019).addScaledVector(b.r,s*0.17),b.f,b.u,b.r,b.L/2+OV,0.05,0.05,s<0?col:dark,li); // 上面を +0.031: 玉の高さを床と同じに
         break;}
       case 'ladder':{ // はしご(床なし・横木)
-        addBox(fr[i].P.clone().addScaledVector(b.u,-0.012),b.f,b.u,b.r,0.05,0.04,w/2,col,li);
-        if(rh)rails(b,rh);else for(const s of[-1,1])addBox(b.mid.clone().addScaledVector(b.u,-0.05).addScaledVector(b.r,s*(w/2)),b.f,b.u,b.r,b.L/2+0.05,0.05,0.05,dark,li);
-        if(i+2===fr.length)addBox(fr[i+1].P.clone().addScaledVector(b.u,-0.012),b.f,b.u,b.r,0.05,0.04,w/2,col,li);
+        const lw=leg.w0?leg.w0+(w-leg.w0)*tk:w;
+        addBox(fr[i].P.clone().addScaledVector(b.u,-0.012),b.f,b.u,b.r,0.09,0.04,lw/2,col,li);
+        if(Math.max(rh,fh)>0.02)rails(b,Math.max(rh,fh),lw);else for(const s of[-1,1])addBox(b.mid.clone().addScaledVector(b.u,-0.05).addScaledVector(b.r,s*(w/2)),b.f,b.u,b.r,b.L/2+0.05,0.05,0.05,dark,li);
+        if(i+2===fr.length)addBox(fr[i+1].P.clone().addScaledVector(b.u,-0.012),b.f,b.u,b.r,0.09,0.04,w/2,col,li);
         break;}
       default:{ // w0 があれば入口を漏斗状に広げる(taper の長さで w へ)
-        const ww=leg.w0?leg.w0+(w-leg.w0)*Math.min(1,(sAcc+b.L/2)/leg.taper):w;
+        const ww=leg.w0?leg.w0+(w-leg.w0)*tk:w,hh=Math.max(rh,fh);
         addBox(b.mid.clone().addScaledVector(b.u,-T/2),b.f,b.u,b.r,b.L/2+OV,T/2,ww/2,col,li);
-        if(rh)rails(b,rh,ww);
+        if(hh>0.02)rails(b,hh,ww);
       }
     }
     sAcc+=b.L;
@@ -362,6 +436,10 @@ function buildStage(i){
   stageIdx=i;S=STAGES[i];colliders=[];grid=new Map();gPos=[];gNor=[];gCol=[];
   while(content.children.length){const m=content.children[0];content.remove(m);if(m.geometry)m.geometry.dispose();if(m.material&&m.material.map){m.material.map.dispose();m.material.dispose();}}
   legs=S.build().legs;
+  // 細くなる継ぎ目は自動で漏斗にする(急に細い区間へ渡らなくてよいように)
+  const effW=l=>l.type==='twin'?0.34:l.w;
+  legs.forEach((l,i)=>{if(i<2||l.w0||l.type==='stairs'||l.type==='goal')return;const p=legs[i-1];if(p.type==='port')return;
+    if(effW(l)<effW(p)-0.15){l.w0=effW(p);l.taper=Math.min(1.4,(l.fr.length-1)*0.33*0.5);l.r0=p.type==='twin'?0:(p.rail||0);}});
   legs.forEach((leg,li)=>buildLeg(leg,li));
   const geo=new THREE.BufferGeometry();
   geo.setAttribute('position',new THREE.Float32BufferAttribute(gPos,3));geo.setAttribute('normal',new THREE.Float32BufferAttribute(gNor,3));geo.setAttribute('color',new THREE.Float32BufferAttribute(gCol,3));
@@ -373,7 +451,7 @@ function buildStage(i){
     const sp=numberSprite(label,leg.type==='goal'||li===0?'#1f9d5c':'#'+legColor(li,0,leg.type).clone().multiplyScalar(0.7).getHexString());
     sp.position.copy(f.P).addScaledVector(f.U,0.75);content.add(sp);
     leg.bfr.forEach((p,k)=>{if(path.length)cum+=p.P.distanceTo(path[path.length-1].P);
-      path.push({P:p.P,U:p.U,leg:li,cum,narrow:/twin|beam|open|rings/.test(leg.type)||leg.w<0.7});});
+      path.push({P:p.P,U:p.U,leg:li,cum,narrow:/twin|beam|open|rings|loop|immel|splits|twist/.test(leg.type),gim:/loop|immel|splits|twist/.test(leg.type)||leg.w<0.7});});
   });
   resetRun();
 }
@@ -433,7 +511,7 @@ function stepRot(dt){
   tq.copy(qT).multiply(tq2.copy(q).invert());if(tq.w<0){tq.x=-tq.x;tq.y=-tq.y;tq.z=-tq.z;tq.w=-tq.w;}
   const s=Math.hypot(tq.x,tq.y,tq.z),ang=2*Math.atan2(s,tq.w);
   if(ang<1e-6){omega.set(0,0,0);}
-  else{const wm=Math.min(ang*FOLLOW,st.bot?clamp(BOTV/Math.max(0.5,st.pos.length()),0.12,1.5):WMAX),stp=Math.min(wm*dt,ang);tv.set(tq.x/s,tq.y/s,tq.z/s);
+  else{const wm=Math.min(ang*FOLLOW,st.bot?clamp((botGim?BOTVG:BOTV)/Math.max(0.5,st.pos.length()),0.12,2.5):WMAX),stp=Math.min(wm*dt,ang);tv.set(tq.x/s,tq.y/s,tq.z/s);
     omega.copy(tv).multiplyScalar(stp/dt);tq.setFromAxisAngle(tv,stp);q.premultiply(tq).normalize();}
   qi.copy(q).invert();
 }
@@ -471,7 +549,7 @@ function sim(dt){
 
 /* ===== ボット(検証用)。人がやるのと同じく「今いる路面を水平に保ち、進む向きへ少し傾ける」だけで球を回す =====
    前後: 速すぎれば逆へ傾けて減速 / 左右: 中心線からのずれを PD で戻す。経路は各区間の中心線(コース座標)。 */
-let bi=0,BOTV=1.6,BOTF=0.9,BOTN=0.55,BOTL=0.12,BOTP=2.0,BOTD=2.0,BOTC=0.3,BOTS=0.35,BOTI=0.8,bIF=0,botDbg=null;
+let bi=0,botGim=false,BOTVG=3.0,BOTLA=0.4,BOTV=1.6,BOTF=0.9,BOTN=0.55,BOTL=0.12,BOTP=2.0,BOTD=2.0,BOTC=0.3,BOTS=0.35,BOTI=0.8,bIF=0,botDbg=null;
 function botReset(){bIF=0;bv.set(0,0,0);bvf.set(0,0,0);pl.copy(st.pos).applyQuaternion(qi);let b=1e9;for(let i=0;i<path.length;i++){const d=path[i].P.distanceTo(pl);if(d<b){b=d;bi=i;}}}
 const bU=V(0,0,0),bF=V(0,0,0),bR=V(0,0,0),bv=V(0,0,0),bvf=V(0,0,0),ba=V(0,0,0);let BOTSF=0.15;
 function botControl(dt){
@@ -484,7 +562,9 @@ function botControl(dt){
   for(let k=lo;k<hi;k++){const d=tv.copy(path[k].P).addScaledVector(path[k].U,BR).distanceTo(pl);if(d<=b){b=d;bj=k;}}
   if(b>1.3)botReset();else bi=bj;
   const n=path.length,p=path[bi],k2=Math.min(n-1,bi+1),k1=k2-1;
-  bU.copy(p.U);bF.copy(path[k2].P).sub(path[k1].P);if(bF.lengthSq()<1e-8)bF.copy(path[Math.min(n-1,bi+2)].P).sub(p.P);
+  bU.copy(p.U);
+  // 立体ギミックでは少し先の路面の向きを先取りして球を回す(人が先回りして回すのと同じ)
+  botGim=p.gim;if(p.gim&&BOTLA>0){let j=bi;while(j<n-1&&path[j].cum-p.cum<BOTLA)j++;bU.add(path[j].U).normalize();}bF.copy(path[k2].P).sub(path[k1].P);if(bF.lengthSq()<1e-8)bF.copy(path[Math.min(n-1,bi+2)].P).sub(p.P);
   bF.addScaledVector(bU,-bF.dot(bU)).normalize();bR.crossVectors(bF,bU);
   // 中心線からの横ずれ(最寄りの線分へ射影)
   tv.copy(pl).sub(path[k1].P);const lat=tv.dot(bR);
@@ -506,7 +586,7 @@ function botControl(dt){
 /* ===== 入力: ドラッグで球を自由に回す(トラックボール) ===== */
 const keys={},ptrs=new Map();let lastTwist=null;
 function camAxes(){camera.updateMatrixWorld();const e=camera.matrixWorld.elements;return{r:V(e[0],e[1],e[2]).normalize(),u:V(e[4],e[5],e[6]).normalize(),f:V(e[8],e[9],e[10]).normalize()};}
-function rotTarget(axis,ang){if(!ang)return;tq.setFromAxisAngle(axis,ang);qT.premultiply(tq).normalize();
+function rotTarget(axis,ang){if(!ang)return;tq.setFromAxisAngle(axis,ang);qT.premultiply(tq).normalize();if(gyro.on)gyro.base.premultiply(tq).normalize();
   // 溜めすぎない(最大 2.6rad 先まで)
   tq.copy(qT).multiply(tq2.copy(q).invert());if(tq.w<0){tq.x=-tq.x;tq.y=-tq.y;tq.z=-tq.z;tq.w=-tq.w;}
   const a=2*Math.acos(clamp(tq.w,-1,1));if(a>2.6){qT.copy(q).slerp(qT,2.6/a);}st.started=true;}
@@ -527,33 +607,103 @@ function applyKeys(dt){const A=camAxes(),s=(keys.shift?4:1.6)*dt;
   if(keys.arrowup||keys.w)rotTarget(A.r,-s);if(keys.arrowdown||keys.s)rotTarget(A.r,s);
   if(keys.q)rotTarget(A.f,s);if(keys.e)rotTarget(A.f,-s);}
 
+/* ===== ジャイロ(スマホの傾きで球を回す)。ON にした時の持ち方を基準にし、そこからの傾きをそのまま球の傾きにする ===== */
+const gyro={on:false,base:new THREE.Quaternion(),b0:null,g0:null,seen:false,gain:1.3};
+function onOrient(e){
+  if(!gyro.on||e.beta==null||e.gamma==null)return;gyro.seen=true;
+  let b=e.beta,g=e.gamma;const ang=(screen.orientation&&screen.orientation.angle)||window.orientation||0;
+  if(ang===90){const t=b;b=-g;g=t;}else if(ang===-90||ang===270){const t=b;b=g;g=-t;}else if(ang===180){b=-b;g=-g;}
+  if(gyro.b0===null){gyro.b0=b;gyro.g0=g;}
+  const A=camAxes(),db=clamp(b-gyro.b0,-85,85)*D2R*gyro.gain,dg=clamp(g-gyro.g0,-85,85)*D2R*gyro.gain;
+  // 上端を奥へ倒す → 球の上側が奥へ / 右へ傾ける → 球も右回り
+  tq.setFromAxisAngle(A.r,db);tq2.setFromAxisAngle(A.f,-dg);qT.copy(tq2).multiply(tq).multiply(gyro.base).normalize();st.started=true;
+}
+async function setGyro(on){
+  const btn=document.getElementById('gyro');
+  if(on){
+    try{const D=window.DeviceOrientationEvent;
+      if(!D){toast('この端末・ブラウザではジャイロが使えません');return;}
+      if(typeof D.requestPermission==='function'){const r=await D.requestPermission();if(r!=='granted'){toast('傾きの使用が許可されませんでした');return;}}
+    }catch(err){toast('ジャイロを開始できませんでした');return;}
+    gyro.on=true;gyro.base.copy(qT);gyro.b0=gyro.g0=null;gyro.seen=false;addEventListener('deviceorientation',onOrient);
+    setTimeout(()=>{if(gyro.on&&!gyro.seen){setGyro(false);toast('傾きの情報が届きません(PC・埋め込み表示では使えないことがあります)');}},2000);
+  }else{gyro.on=false;removeEventListener('deviceorientation',onOrient);}
+  btn.textContent='ジャイロ: '+(gyro.on?'ON':'OFF');btn.setAttribute('aria-pressed',gyro.on);
+  if(gyro.on)toast('ジャイロ ON: いまの持ち方が基準です');
+}
+document.getElementById('gyro').onclick=()=>setGyro(!gyro.on);
+
 /* ===== UI ===== */
 const $=id=>document.getElementById(id);
 const fmt=t=>t.toFixed(1)+'s';
 let best={};
 try{best=JSON.parse(localStorage.getItem('mazeball.best.v2')||'{}')||{};}catch(e){best={};}
 function saveBest(){try{localStorage.setItem('mazeball.best.v2',JSON.stringify(best));}catch(e){}}
-function buildNav(){const nav=$('stages');nav.innerHTML='';
-  STAGES.forEach((s,i)=>{const b=document.createElement('button');b.setAttribute('aria-pressed',i===stageIdx);
-    const bt=best[i]?'ベスト '+fmt(best[i].time):'未クリア';
-    b.innerHTML='<span>'+(i+1)+'. '+s.name+'</span><small>'+s.note+' / '+bt+'</small>';
-    b.onclick=()=>{buildStage(i);buildNav();};nav.appendChild(b);});}
+/* ----- ボールのスキン: ステージ need をクリアするともらえる ----- */
+const SKINS=[
+  {id:'stripe',name:'しま玉',need:null,css:'repeating-linear-gradient(90deg,#d23 0 6px,#fff 6px 12px)'},
+  {id:'glass',name:'ビー玉',need:0,css:'radial-gradient(circle at 35% 30%,#fff,#6fc3ff 45%,#1d6fb8)'},
+  {id:'metal',name:'はがね玉',need:1,css:'radial-gradient(circle at 35% 30%,#fff,#b9c0cc 40%,#4d5563)'},
+  {id:'gold',name:'金の玉',need:2,css:'radial-gradient(circle at 35% 30%,#fff6c8,#ffc83d 45%,#a86b00)'}];
+let save={skin:'stripe'};
+try{save=Object.assign(save,JSON.parse(localStorage.getItem('mazeball.save.v1')||'{}')||{});}catch(e){}
+function saveSave(){try{localStorage.setItem('mazeball.save.v1',JSON.stringify(save));}catch(e){}}
+const unlocked=sk=>sk.need===null||!!best[sk.need];
+function applySkin(id){const sk=SKINS.find(k=>k.id===id&&unlocked(k))||SKINS[0];save.skin=sk.id;const m=mats.ball;
+  m.map=sk.id==='stripe'?tex:null;m.transparent=sk.id==='glass';m.opacity=sk.id==='glass'?0.62:1;
+  m.color.setHex({stripe:0xffffff,glass:0x7fcfff,metal:0xd4dae4,gold:0xffc83d}[sk.id]);
+  m.metalness={stripe:0.25,glass:0.1,metal:0.85,gold:0.7}[sk.id];m.roughness={stripe:0.3,glass:0.05,metal:0.22,gold:0.25}[sk.id];
+  m.emissive.setHex({stripe:0x000000,glass:0x0a2a44,metal:0x1a1d22,gold:0x4a2c00}[sk.id]);m.needsUpdate=true;}
+/* ----- スタートメニュー ----- */
+let paused=true,menuStage=0;
+function buildNav(){
+  $('curstage').textContent='ステージ'+(stageIdx+1)+' '+S.name;
+  const ms=$('mstages');ms.innerHTML='';
+  STAGES.forEach((s,i)=>{const b=document.createElement('button');b.setAttribute('aria-pressed',i===menuStage);
+    const bt=best[i]?'ベスト '+fmt(best[i].time)+'(落下 '+best[i].falls+')':'未クリア';
+    b.innerHTML='<b>'+(i+1)+'. '+s.name+'</b><small>'+s.note+'</small><small>'+bt+'</small>';
+    b.onclick=()=>{menuStage=i;buildNav();};ms.appendChild(b);});
+  const sk=$('mskins');sk.innerHTML='';
+  SKINS.forEach(k=>{const b=document.createElement('button');const ok=unlocked(k);b.disabled=!ok;b.setAttribute('aria-pressed',save.skin===k.id);
+    b.innerHTML='<span class="sw" style="background:'+k.css+'"></span>'+k.name+'<small>'+(ok?'使える':'ステージ'+(k.need+1)+'をクリア')+'</small>';
+    b.onclick=()=>{applySkin(k.id);saveSave();buildNav();};sk.appendChild(b);});
+}
+function openMenu(){paused=true;menuStage=stageIdx;$('result').hidden=true;$('menu').hidden=false;buildNav();}
+function startGame(i){$('menu').hidden=true;paused=false;buildStage(i);buildNav();}
+$('menuBtn').onclick=openMenu;$('toMenu').onclick=openMenu;$('mstart').onclick=()=>startGame(menuStage);
+/* ----- クリアの演出: 紙吹雪 ----- */
+function confetti(){
+  if(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+  const c=$('fx'),g=c.getContext('2d'),w=c.width=c.clientWidth*(devicePixelRatio||1),h=c.height=c.clientHeight*(devicePixelRatio||1);
+  const cols=['#ff6b3d','#ffc83d','#2fb36d','#4d8dff','#c86bff','#ffffff'],ps=[];
+  for(let i=0;i<170;i++){const a=-Math.PI/2+(Math.random()-0.5)*1.6,v=(0.6+Math.random()*0.9)*h*0.0022;
+    ps.push({x:w*(0.2+0.6*Math.random()),y:h*0.75,vx:Math.cos(a)*v*w/h,vy:Math.sin(a)*v,r:Math.random()*6.3,vr:(Math.random()-0.5)*0.3,s:(4+Math.random()*6)*(devicePixelRatio||1),c:cols[i%cols.length]});}
+  const t0=performance.now();
+  (function tick(now){const k=(now-t0)/1000;g.clearRect(0,0,w,h);if(k>3.2)return;
+    ps.forEach(p=>{p.vy+=h*0.00006;p.x+=p.vx*16;p.y+=p.vy*16;p.r+=p.vr;g.save();g.translate(p.x,p.y);g.rotate(p.r);g.globalAlpha=Math.min(1,3.2-k);g.fillStyle=p.c;g.fillRect(-p.s/2,-p.s/4,p.s,p.s/2);g.restore();});
+    requestAnimationFrame(tick);})(t0);
+}
 let toastT=0;
 function toast(m){const t=$('toast');t.textContent=m;t.classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove('on'),1800);}
 function updateHud(){const n=legs.length-1;$('time').textContent=st.t.toFixed(1);$('falls').textContent=st.falls;
   $('sec').textContent=(st.fallen?'落下中':st.cur+'/'+n);$('best').textContent=st.best;}
 function onFinish(){
   const prev=best[stageIdx];const isNew=!prev||st.t<prev.time;
+  const before=SKINS.filter(unlocked).map(k=>k.id);
   if(isNew){best[stageIdx]={time:+st.t.toFixed(2),falls:st.falls};saveBest();}
   $('rname').textContent='ステージ'+(stageIdx+1)+' '+S.name+'(全 '+(legs.length-1)+' 区間)';$('rtime').textContent=fmt(st.t);$('rfalls').textContent=st.falls+' 回';
   $('rbest').innerHTML=fmt(best[stageIdx].time)+(isNew?' <span class="new">新記録!</span>':'');
   $('next').style.display=stageIdx<STAGES.length-1?'':'none';
-  $('result').hidden=false;buildNav();
+  // 新しいスキン
+  const got=SKINS.filter(k=>unlocked(k)&&!before.includes(k.id));const rs=$('rskin');
+  if(got.length){rs.hidden=false;rs.innerHTML='<span class="sw" style="background:'+got[0].css+'"></span>新しいスキン「'+got[0].name+'」を手に入れた!(メニューで選べます)';}else rs.hidden=true;
+  $('result').hidden=false;const card=$('result').firstElementChild;card.classList.remove('pop');void card.offsetWidth;card.classList.add('pop');
+  if(!st.bot)confetti();buildNav();
 }
 $('restart').onclick=()=>buildStage(stageIdx);
-$('again').onclick=()=>buildStage(stageIdx);
-$('next').onclick=()=>{buildStage(stageIdx+1);buildNav();};
-$('home').onclick=()=>{qT.identity();};
+$('again').onclick=()=>startGame(stageIdx);
+$('next').onclick=()=>startGame(stageIdx+1);
+$('home').onclick=()=>{qT.identity();if(gyro.on){gyro.base.identity();gyro.b0=gyro.g0=null;}};
 $('resume').onclick=()=>{if(st.finished)return;placeAt(Math.max(1,st.best),1);st.t+=10;st.started=true;toast('区間 '+Math.max(1,st.best)+' から再開(+10 秒)');};
 $('theme').onclick=()=>{const o=['auto','light','dark'];setTheme(o[(o.indexOf(themeMode)+1)%3]);try{localStorage.setItem('mazeball.theme',themeMode);}catch(e){}};
 function setTheme(m){themeMode=m;const r=document.documentElement;if(m==='auto')r.removeAttribute('data-theme');else r.setAttribute('data-theme',m);
@@ -567,25 +717,34 @@ if(window.ResizeObserver)new ResizeObserver(resize).observe($('stage'));addEvent
 
 /* ===== メインループ ===== */
 let last=performance.now(),acc=0;
-function render(){course.quaternion.copy(q);ballMesh.position.copy(st.pos);ghostMesh.position.copy(st.pos);renderer.render(scene,camera);}
+const idleQ=new THREE.Quaternion();let idleA=0;
+function render(){
+  if(paused){idleA+=0.004;idleQ.setFromAxisAngle(V(0.2,1,0.1).normalize(),idleA);course.quaternion.copy(idleQ);ballMesh.visible=ghostMesh.visible=false;}
+  else{course.quaternion.copy(q);ballMesh.visible=ghostMesh.visible=true;}
+  ballMesh.position.copy(st.pos);ghostMesh.position.copy(st.pos);renderer.render(scene,camera);}
 function frame(now){requestAnimationFrame(frame);
   const dt=Math.min(0.05,(now-last)/1000);last=now;
-  if(!st.bot&&!st.finished)applyKeys(dt);
-  acc+=dt;while(acc>=DT){sim(DT);acc-=DT;}
+  if(!paused){if(!st.bot&&!st.finished)applyKeys(dt);acc+=dt;while(acc>=DT){sim(DT);acc-=DT;}}else acc=0;
   render();updateHud();}
 
 /* ===== 検証用フック(window.__mb)。UI からは使わない ===== */
 window.__mb={
   state:()=>({dbg:botDbg,om:omega.toArray().map(v=>+v.toFixed(3)),qq:q.toArray().map(v=>+v.toFixed(3)),vrel:+st.vel.clone().sub(V(0,0,0).crossVectors(omega,st.pos)).length().toFixed(2),loc:st.pos.clone().applyQuaternion(qi).toArray().map(v=>+v.toFixed(2)),bi,w:+omega.length().toFixed(2),v:+st.vel.length().toFixed(2),stage:stageIdx,cur:st.cur,best:st.best,n:legs.length-1,falls:st.falls,t:+st.t.toFixed(2),finished:st.finished,fallen:st.fallen,pos:st.pos.toArray().map(v=>+v.toFixed(2))}),
-  load:i=>{buildStage(i);buildNav();},
+  load:i=>{$('menu').hidden=true;$('result').hidden=true;paused=false;buildStage(i);buildNav();},
+  menu:()=>openMenu(),
+  fx:()=>confetti(),
   // ボットで走らせる(実際の sim と同じ物理)。untilLeg を超えたら止まる
   autoplay:(maxSec=600,untilLeg=null)=>{st.bot=true;let n=0;const lim=maxSec/DT,log=[];let lastBest=-1,lastT=0;
+    let lastCur=-1,curT=0,lastBi=-1,shakes=0;
     while(!st.finished&&n++<lim&&(untilLeg===null||st.best<untilLeg)){sim(DT);if(st.best!==lastBest){lastBest=st.best;lastT=st.t;}
-      if(st.t-lastT>600){log.push('stuck@'+st.cur);break;}}
+      if(st.cur!==lastCur||Math.abs(bi-lastBi)>2){lastCur=st.cur;lastBi=bi;curT=st.t;}
+      // 45 秒どこにも進まない(はまった)ときは、人と同じく球を大きく回して玉を外す
+      if(st.t-curT>45&&!st.fallen){shakes++;tq.setFromAxisAngle(V(Math.sin(shakes*2.1),0.3,Math.cos(shakes*1.3)).normalize(),2.4);qT.premultiply(tq);st.bot=false;for(let k=0;k<480;k++)sim(DT);st.bot=true;botReset();curT=st.t;log.push('shake@'+st.cur);}
+      if(st.t-lastT>(window.__stuck||600)){log.push('stuck@'+st.cur);break;}}
     st.bot=false;qT.copy(q);return{finished:st.finished,best:st.best,n:legs.length-1,falls:st.falls,t:+st.t.toFixed(2),cur:st.cur,log};},
   place:(leg,k=1)=>{placeAt(leg,k);st.best=Math.max(st.best,leg);},
   drop:(x,y,z)=>{st.pos.set(x,y,z);st.vel.set(0,0,0);st.fallen=true;},  // 玉を任意の場所へ(落下からの復帰の検証)
-  tune:o=>{if(o.v!=null)BOTV=o.v;if(o.f!=null)BOTF=o.f;if(o.n!=null)BOTN=o.n;if(o.l!=null)BOTL=o.l;if(o.p!=null)BOTP=o.p;if(o.d!=null)BOTD=o.d;if(o.c!=null)BOTC=o.c;if(o.s!=null)BOTS=o.s;if(o.i!=null)BOTI=o.i;if(o.sf!=null)BOTSF=o.sf;return{BOTSF,BOTI,BOTS,BOTV,BOTF,BOTN,BOTL,BOTP,BOTD,BOTC};},
+  tune:o=>{if(o.v!=null)BOTV=o.v;if(o.f!=null)BOTF=o.f;if(o.n!=null)BOTN=o.n;if(o.l!=null)BOTL=o.l;if(o.p!=null)BOTP=o.p;if(o.d!=null)BOTD=o.d;if(o.c!=null)BOTC=o.c;if(o.s!=null)BOTS=o.s;if(o.i!=null)BOTI=o.i;if(o.sf!=null)BOTSF=o.sf;if(o.vg!=null)BOTVG=o.vg;if(o.la!=null)BOTLA=o.la;return{BOTVG,BOTLA,BOTSF,BOTI,BOTS,BOTV,BOTF,BOTN,BOTL,BOTP,BOTD,BOTC};},
   rotate:(ax,ay,az,ang)=>{tq.setFromAxisAngle(V(ax,ay,az).normalize(),ang);qT.premultiply(tq);},
   step:n=>{for(let i=0;i<n;i++)sim(DT);},
   near:(rad=0.9)=>{pl.copy(st.pos).applyQuaternion(qi);return colliders.filter(c=>c.kind===0&&c.c.distanceTo(pl)<rad).map(c=>{const t=pl.clone().sub(c.c);return{leg:c.leg,h:c.h.map(v=>+v.toFixed(2)),q:c.a.map(a=>+t.dot(a).toFixed(3)),u:c.a[1].toArray().map(v=>+v.toFixed(2))};});},
@@ -611,7 +770,7 @@ window.__mb={
 /* ===== 起動 ===== */
 let saved=null;try{saved=localStorage.getItem('mazeball.theme');}catch(e){}
 setTheme(['light','dark'].includes(saved)?saved:'auto');
-resize();buildStage(0);buildNav();requestAnimationFrame(frame);
+resize();applySkin(save.skin);buildStage(0);buildNav();openMenu();requestAnimationFrame(frame);
 })();
 </script>
 </body>
