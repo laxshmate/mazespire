@@ -198,19 +198,19 @@ const LIM=6.8;              // 格子点は球の中心からこの距離まで
 function rng(seed){let a=seed>>>0;return()=>{a=(a+0x6D2B79F5)>>>0;let t=a;t=Math.imul(t^t>>>15,t|1);t^=t+Math.imul(t^t>>>7,t|61);return((t^t>>>14)>>>0)/4294967296;};}
 const vk=v=>v.x+','+v.y+','+v.z;
 // 格子の上の自己交差しない道を探す。moves: S=まっすぐ / L,R=左右 / P=壁へ立ち上がる / D=縦穴を落ちる
-function latticeWalk(seed,n,wt,lim){
+function latticeWalk(seed,n,wt,lim,o={}){   // o: c0,F0,U0(始点)・ok(使える格子点)・reserve(予約済み)
   const rnd=rng(seed),seen=new Set(),out=[];
-  const c0=V(2,-5,0),F0=V(0,1,0),U0=V(-1,0,0);
-  seen.add(vk(c0));seen.add('2,-7,0');
+  const c0=o.c0||V(2,-5,0),F0=o.F0||V(0,1,0),U0=o.U0||V(-1,0,0),ok=o.ok||(()=>true);
+  seen.add(vk(c0));(o.reserve||['2,-7,0']).forEach(k=>seen.add(k));
   const cnt={P:0,D:0};let tries=0;
   function opts(c,F,U,last){
     const L=V(0,0,0).crossVectors(U,F);const o=[];
-    const add=(m,nc,nF,nU,w)=>{if(nc.length()>LIM||seen.has(vk(nc)))return;o.push({m,nc,nF,nU,w:w*(0.5+rnd())});};
+    const add=(m,nc,nF,nU,w)=>{if(nc.length()>LIM||seen.has(vk(nc))||!ok(nc))return;o.push({m,nc,nF,nU,w:w*(0.5+rnd())});};
     add('S',c.clone().addScaledVector(F,2),F,U,wt.S);
     if(last!=='L'&&last!=='R'||rnd()<0.5){add('L',c.clone().addScaledVector(L,2),L,U,wt.T);add('R',c.clone().addScaledVector(L,-2),L.clone().negate(),U,wt.T);}
     if(last!=='P'&&cnt.P<lim.P)add('P',c.clone().addScaledVector(U,2),U,F.clone().negate(),wt.P);
     // 縦穴: 1 つ手前の格子点の真下に受けの道を置き、そこから下の段の格子点へ進む
-    if(last==='S'&&cnt.D<lim.D){const nc=c.clone().addScaledVector(U,-2),pb=nc.clone().addScaledVector(F,-2);if(!seen.has(vk(pb))&&pb.length()<=LIM)add('D',nc,F,U,wt.D);}
+    if(last==='S'&&cnt.D<lim.D){const nc=c.clone().addScaledVector(U,-2),pb=nc.clone().addScaledVector(F,-2);if(!seen.has(vk(pb))&&pb.length()<=LIM&&ok(pb))add('D',nc,F,U,wt.D);}
     return o.sort((a,b)=>b.w-a.w);
   }
   function dfs(c,F,U,last){
@@ -226,6 +226,7 @@ function latticeWalk(seed,n,wt,lim){
   return dfs(c0,F0,U0,'S')?out:null;
 }
 // 道(moves)をタートルでなぞってコースにする。まっすぐが続く所に種類をあてる
+function walkTop(seed,n,wt,lim,o){for(let k=n;k>=8;k-=2)for(let d=0;d<40;d++){const mv=latticeWalk(seed+d,k,wt,lim,o);if(mv)return{mv,seed:seed+d};}return{mv:[],seed};}
 function buildLattice(t,moves,pal,opt){
   const rnd=rng(opt.seed*7+3);let run=0,pi=0;
   const flush=()=>{if(!run)return;let left=run;while(left>0){const k=Math.min(left,left===4?2:3);const ty=pal[pi++%pal.length];t.leg(ty[0],Object.assign({},opt.base,ty[1]||{}));t.go(2*k);left-=k;}run=0;};
@@ -263,9 +264,10 @@ function orbit(t,cx,cz,dir){
       t.P.copy(Pn);t.F.copy(F);t.U.copy(U);if(emit)t.cur.fr.push(t.fr());}};
   return{
     leg(type,dth,dy,o={},r1=null){t.leg(type,o);gen(dth,dy,r1,true);return this;},
+    gap(dth,dy){gen(dth,dy,null,false);return this;},
     // 種類の並び seq を、合計 dθ・dy・終わりの半径 r1 に均等に割り振る(@loop は宙返りを差し込む)
-    seq(list,dth,dy,r1){const P=t.P;let r0=Math.hypot(P.x-cx,P.z-cz);const n=list.filter(it=>it[0][0]!=='@').length;let k=0;
-      list.forEach(it=>{if(it[0]==='@loop'){const rb=Math.hypot(t.P.x-cx,t.P.z-cz);loopGim(t,it[1]||{},dir);const d=Math.hypot(t.P.x-cx,t.P.z-cz)-rb;r0+=d;r1+=d;return;}
+    seq(list,dth,dy,r1){const P=t.P;let r0=Math.hypot(P.x-cx,P.z-cz);const n=list.filter(it=>it[0][0]!=='@'&&it[0]!=='gap').length;let k=0;
+      list.forEach(it=>{if(it[0]==='gap'){this.gap(it[1],it[2]);return;}if(it[0]==='@loop'){const rb=Math.hypot(t.P.x-cx,t.P.z-cz);loopGim(t,it[1]||{},dir);const d=Math.hypot(t.P.x-cx,t.P.z-cz)-rb;r0+=d;r1+=d;return;}
         k++;this.leg(it[0],dth/n,dy/n,it[1]||{},r0+(r1-r0)*k/n);});return this;}
   };
 }
@@ -295,7 +297,7 @@ function paramPath(t,f,parts,base){
 const RIM=8.75,RIMT=0.12;   // 外殻に沿う道は床を薄くし、外殻との間に玉が通れるすき間(約 0.63)を残す。落ちた玉が道の下をくぐってスタート口へ戻れるように
 const meridianF=(sx,deg)=>u=>{const a=u*deg*D2R,k=Math.min(1,a/0.55),rad=R-(R-RIM)*k*k*(3-2*k),d=V(sx*Math.sin(a),-Math.cos(a),0);return{P:d.clone().multiplyScalar(rad),U:d.clone().negate()};};
 // 外殻の渦巻: 赤道(sx 側)から外殻の内側を回りながら天頂へ近づく。回るほど輪が小さくなる(天頂からの角度 90°→aEnd°)
-const shellSpiralF=(sx,turns,aEnd)=>u=>{const al=(90-(90-aEnd)*u)*D2R,ph=(sx>0?0:Math.PI)+sx*2*Math.PI*turns*u*u,
+const shellSpiralF=(sx,turns,aEnd,a0=90)=>u=>{const al=(a0-(a0-aEnd)*u)*D2R,ph=(sx>0?0:Math.PI)+sx*2*Math.PI*turns*u*u,
   d=V(Math.sin(al)*Math.cos(ph),Math.cos(al),Math.sin(al)*Math.sin(ph));return{P:d.clone().multiplyScalar(RIM),U:d.clone().negate()};};
 // 外殻のステージ: 底から壁をのぼり、外殻の渦巻を天頂のゴールまで(どの区間も外殻沿い。落ちた玉は道の下をくぐって底へ戻れる)
 function shellStage(c){return()=>{
@@ -316,10 +318,22 @@ const STAGES=[
    base:{w:0.95,rail:0.22},turn:{w:1.0,rail:0.28},bend:{w:1.0,rail:0.32},rampRail:0.32,
    pal:[['groove'],['twin'],['holes',{w:1.6,rail:0.2}],['rings',{rho:0.55,gap:1.1}],['wave',{amp:0.1,lam:2.0}],['ladder'],['tunnel'],
         ['groove',{zig:0.35}],['open',{w:0.8,rail:0.06}],['beam',{w:0.6,rail:0}],['twin'],['groove']]})},
- {name:'むずかしい',lv:3,note:'壁を上る 14 回・綱渡り・細い梁',build:makeStage({seed:37,n:64,wt:{S:1.4,T:0.5,P:0.8,D:0.5},lim:{P:14,D:4},
-   base:{w:0.85,rail:0.14},turn:{w:0.95,rail:0.2},bend:{w:0.95,rail:0.24},rampRail:0.28,
-   pal:[['twin'],['holes',{w:1.5,rail:0.12}],['beam',{w:0.5,rail:0}],['rings',{rho:0.47,gap:0.95}],['ladder',{rail:0.1}],['rope'],
-        ['wave',{amp:0.13,lam:2.0}],['open',{w:0.6,rail:0}],['tunnel'],['groove',{zig:0.4}],['twin'],['beam',{w:0.48,rail:0}]]})},
+ {name:'むずかしい',lv:3,note:'らせん 2 周(宙返り 2 つ)から、上の格子迷路(壁を上る・縦穴・綱渡り)へ',build(){
+   const t=T0(0.85,0.16);rampSpiral(t,0.2);
+   const L={w:0.9,rail:0.2};
+   orbit(t,0,0,1).seq([
+     ['groove'],['twin'],['rings',{rho:0.5,gap:1.0}],['wave',{amp:0.12,lam:2.0}],['@loop',L],['ladder',{rail:0.1}],['beam',{w:0.55,rail:0}],
+     ['twin'],['groove',{zig:0.35}],['open',{w:0.7,rail:0.06}],['@loop',L],['rings',{rho:0.5,gap:1.0}],['twin'],['groove']
+   ],720,8.4,4.7);
+   // らせんの上: 格子の立体迷路(高さ 3 より上の格子点だけを使う)
+   const c0=V(-4,3,2),F0=V(-1,0,0),U0=V(0,1,0);
+   t.to('groove',c0.clone().sub(F0),F0,CONN);
+   // つなぎの道のそばの格子点は使わない
+   const near=[];for(let x=-6;x<=6;x+=2)for(let y=3;y<=5;y+=2)for(let z=-6;z<=6;z+=2){const n=V(x,y,z);if(t.cur.fr.some(f=>f.P.distanceTo(n)<1.9)&&!n.equals(c0))near.push(vk(n));}
+   const mv=walkTop(41,24,{S:1.3,T:0.6,P:0.8,D:0.5},{P:8,D:3},{c0,F0,U0,ok:c=>c.y>=3,reserve:near});
+   buildLattice(t,mv.mv,[['twin'],['holes',{w:1.5,rail:0.18}],['groove'],['rings',{rho:0.5,gap:1.0}],['tunnel'],['wave',{amp:0.1,lam:2.0}],['ladder',{rail:0.12}],['groove',{zig:0.35}]],
+     {seed:mv.seed,base:{w:0.9,rail:0.18},turn:{w:1.0,rail:0.24},bend:{w:1.0,rail:0.28}});
+   return t;}},
  // ここから下は後から足したステージ(セーブデータの番号を変えないよう末尾に追加。表示は lv の順)
  {name:'らせんの塔',lv:2,note:'らせん 3 周・宙返り・2 連宙返り',build(){
    const t=T0(0.9,0.22);rampSpiral(t,0.24);
@@ -342,12 +356,22 @@ const STAGES=[
    pal:[['rim'],['rings',{rho:0.6,gap:1.2}],['rim',{zig:0.3}],['wave',{amp:0.1,lam:2.0}],['twin'],['rim'],['ladder'],['rings',{rho:0.6,gap:1.2}],
         ['rim',{zig:0.3}],['twin'],['wave',{amp:0.1,lam:2.0}],['rim'],['ladder'],['rim'],['rings',{rho:0.6,gap:1.2}],['rim',{zig:0.3}],
         ['twin'],['rim'],['wave',{amp:0.1,lam:2.0}],['rim'],['ladder'],['rim']]})},
- {name:'外殻の渦巻・極',lv:5,note:'細い道で外殻を 4.5 周、天頂へ',build:shellStage({sx:-1,w:0.8,rail:0.14,rimW:1.0,rimRail:0.25,turns:4.5,aEnd:12,
-   merPal:[['rim'],['rim'],['rim']],
-   pal:[['twin'],['rim',{zig:0.3}],['rings',{rho:0.48,gap:0.95}],['beam',{w:0.5,rail:0}],['ladder',{rail:0}],['twin'],['wave',{amp:0.12,lam:2.0}],
-        ['open',{w:0.6,rail:0}],['rim'],['twin'],['beam',{w:0.5,rail:0}],['rings',{rho:0.48,gap:0.95}],['ladder',{rail:0}],['rim',{zig:0.3}],
-        ['twin'],['open',{w:0.6,rail:0}],['wave',{amp:0.12,lam:2.0}],['rim',{w:0.7,rail:0.1}],['rim'],['twin'],['rings',{rho:0.5,gap:1.0}],
-        ['ladder',{rail:0.1}],['rim',{zig:0.25}],['twin'],['rim',{w:0.7,rail:0.1}],['rim'],['rim',{w:0.7,rail:0.1}],['rim']]})}
+ {name:'すべての仕掛け',lv:5,note:'らせん・宙返り・縦穴・2 連宙返り・壁を上る・外殻の渦巻をひと続きに',build(){
+   const t=T0(0.85,0.14);rampSpiral(t,0.18);
+   const L={w:0.85,rail:0.2};
+   orbit(t,0,0,1).seq([
+     ['twin'],['rings',{rho:0.48,gap:0.95}],['groove'],['rope'],['ladder',{rail:0.1}],['groove'],
+     // 縦穴(gap): 外側のらせんは半径が大きいので、切れ目は短く(玉が落ちる間に進む距離より短く)
+     ['gap',4,-0.9],['groove',{w:1.3,rail:0.22}],['@loop',L],['tunnel'],['wave',{amp:0.12,lam:2.0}],['beam',{w:0.5,rail:0}],['@loop',L],['groove',{zig:0.35}],['open',{w:0.65,rail:0}],['twin']
+   ],700,6.6,4.4);
+   center(t,-0.6,L);   // 中央の 2 連宙返り
+   // 外へ向かう床が壁に突き当たり、110° 曲がって壁を上る(壁が床になる)→ 天頂から 70° の所 (8.22,2.99,0) から外殻の渦巻へ
+   t.to('groove',V(3.8,1.65,0),V(1,0,0),CONN);t.leg('holes',{w:1.4,rail:0.2}).go(7.28-3.8);
+   t.leg('bend',{w:1.0,rail:0.3}).go(1.0*110*D2R,{pitch:110});
+   paramPath(t,shellSpiralF(1,2.6,15,70),[['rim'],['twin'],['rings',{rho:0.5,gap:1.0}],['rim',{zig:0.25}],['ladder',{rail:0.1}],['wave',{amp:0.12,lam:2.0}],['twin'],['rim',{w:0.7,rail:0.1}],
+     ['rings',{rho:0.5,gap:1.0}],['rim'],['twin'],['rim',{w:0.7,rail:0.1}],['ladder',{rail:0.1}],['rim'],['rim',{zig:0.25}],['rim']],{w:0.9,rail:0.18,thin:true});
+   t.leg('goal',{w:1.4,rail:0.35,thin:true}).go(1.4);
+   return t;}}
 ];
 
 /* ===== three.js ===== */
