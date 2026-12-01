@@ -249,7 +249,7 @@ const tex=(()=>{const c=document.createElement('canvas');c.width=128;c.height=64
   g.fillStyle='#fff';g.beginPath();g.arc(64,32,10,0,7);g.fill();return new THREE.CanvasTexture(c);})();
 mats.ball.map=tex;
 const ballMesh=new THREE.Mesh(new THREE.SphereGeometry(BR,24,16),mats.ball);scene.add(ballMesh);
-const ghostMesh=new THREE.Mesh(new THREE.SphereGeometry(BR*1.7,16,12),mats.ghost);  // コースの裏でも玉の位置がわかる光ghostMesh.renderOrder=999;scene.add(ghostMesh);
+const ghostMesh=new THREE.Mesh(new THREE.SphereGeometry(BR*1.7,16,12),mats.ghost);ghostMesh.renderOrder=999;scene.add(ghostMesh);  // コースの裏でも玉の位置がわかる光
 
 const PAL={light:{ghost:0xd9480f,shell:0x6a7a92,line:0x7a8aa5,hemi:0.6,sun:0.7},dark:{ghost:0xff9a6a,shell:0xaec4ee,line:0x8fa4cc,hemi:0.6,sun:0.7}};
 let themeMode='auto';
