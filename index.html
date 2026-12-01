@@ -32,6 +32,11 @@ canvas:active{cursor:grabbing}
 #hint{position:absolute;left:10px;bottom:10px;max-width:calc(100% - 540px);font-size:12px;color:var(--muted);pointer-events:none}
 #toast{position:absolute;top:56px;left:50%;transform:translateX(-50%);background:var(--accent);color:var(--accent-fg);font-weight:700;padding:6px 14px;border-radius:999px;opacity:0;transition:opacity .25s;pointer-events:none;white-space:nowrap}
 #toast.on{opacity:1}
+#grav{position:absolute;right:10px;top:10px;display:flex;flex-direction:column;align-items:center;font-size:11px;color:var(--muted);pointer-events:none}
+#grav[hidden],#tap[hidden]{display:none}
+#tap{position:absolute;left:50%;top:42%;transform:translate(-50%,-50%);background:var(--card);border:2px solid var(--accent);color:var(--fg);font-weight:700;padding:10px 18px;border-radius:999px;pointer-events:none;animation:blink 1.4s ease-in-out infinite;white-space:nowrap}
+@keyframes blink{50%{opacity:.55}}
+@media (prefers-reduced-motion:reduce){#tap{animation:none}}
 #result{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.35)}
 #result[hidden]{display:none}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px 24px;width:min(340px,90%);text-align:center}
@@ -53,6 +58,7 @@ canvas:active{cursor:grabbing}
 .mstages button{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;padding:8px 10px}
 .mstages b{font-size:15px}.mstages small{color:var(--muted);font-size:11px;line-height:1.3}
 .mskins{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.newskin{flex-wrap:wrap}
 .mskins button{display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 4px;font-size:12px}
 .mskins small{color:var(--muted);font-size:10px}
 .mstages button[aria-pressed="true"],.mskins button[aria-pressed="true"]{border-color:var(--accent);box-shadow:inset 0 0 0 2px var(--accent)}
@@ -87,6 +93,8 @@ canvas:active{cursor:grabbing}
       <div>最高<b id="best">1</b></div>
     </div>
     <div id="toast"></div>
+    <div id="grav" title="重力の向き" hidden><svg viewBox="0 0 40 40" width="40" height="40" aria-hidden="true"><circle cx="20" cy="20" r="18" fill="var(--card)" stroke="var(--line)"/><path id="garrow" d="M20 8v20m-7-7 7 7 7-7" stroke="var(--accent)" stroke-width="3.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg><span>重力</span></div>
+    <div id="tap" hidden>画面をタップ(クリック)するとスタート</div>
     <div id="hint">ドラッグで球をどの向きにも回す(矢印キー / WASD、Q・E と 2 本指でひねる、スマホはジャイロも可)。番号順にコースをたどってゴール(G)へ。落ちたら球の底のスタート口(S)へ転がして戻る。</div>
     <div id="actions">
       <button id="gyro" aria-pressed="false" title="スマホを傾けて球を回す">ジャイロ: OFF</button>
@@ -179,113 +187,84 @@ class Turtle{
   // 何も作らずに移動(落とし穴・段落ち用)
   jump(f,u,r=0){const Rv=V(0,0,0).crossVectors(this.F,this.U);this.P.addScaledVector(this.F,f).addScaledVector(this.U,u).addScaledVector(Rv,r);return this;}
 }
-// 球の縦軸(中心 cx,cz)まわりのらせん。今の位置から角度 dθ(度)・高さ dy・半径 r1 まで進む区間を作る
-function orbit(t,cx,cz,dir){
-  const gen=(dth,dy,r1,emit)=>{
-    const P=t.P,th0=Math.atan2(P.z-cz,P.x-cx),r0=Math.hypot(P.x-cx,P.z-cz),y0=P.y;if(r1==null)r1=r0;
-    const L=Math.hypot(dth*D2R*(r0+r1)/2,dy),n=Math.max(1,Math.ceil(L/0.33)),dr=r1-r0,da=dir*dth*D2R;
-    for(let k=1;k<=n;k++){const s=k/n,th=th0+da*s,r=r0+dr*s;
-      const Pn=V(cx+r*Math.cos(th),y0+dy*s,cz+r*Math.sin(th));
-      const F=V(dr*Math.cos(th)-r*Math.sin(th)*da,dy,dr*Math.sin(th)+r*Math.cos(th)*da).normalize();
-      const U=V(0,1,0).addScaledVector(F,-F.y).normalize();
-      t.P.copy(Pn);t.F.copy(F);t.U.copy(U);if(emit)t.cur.fr.push(t.fr());}};
-  return{
-    leg(type,dth,dy,o={},r1=null){t.leg(type,o);gen(dth,dy,r1,true);return this;},
-    gap(dth,dy,r1=null){gen(dth,dy,r1,false);return this;},
-    // 種類の並び seq を、合計 dθ・dy・終わりの半径 r1 に均等に割り振る
-    seq(list,dth,dy,r1){const P=t.P;let r0=Math.hypot(P.x-cx,P.z-cz),n=list.filter(it=>it[0]!=='gap'&&it[0][0]!=='@').length;let k=0;
-      list.forEach(it=>{if(it[0]==='gap'){this.gap(it[1],it[2]);return;}if(it[0][0]==='@'){const rb=Math.hypot(t.P.x-cx,t.P.z-cz);GIM[it[0].slice(1)](t,it[1]||{},dir);const d=Math.hypot(t.P.x-cx,t.P.z-cz)-rb;r0+=d;r1+=d;return;}
-        k++;this.leg(it[0],dth/n,dy/n,it[1]||{},r0+(r1-r0)*k/n);});return this;}
-  };
-}
-
 /* ===== ステージ =====
-   すべてのステージは球の底(スタート口 S)から始まる。外殻の底がコースの入口に接していて、
-   落ちた玉は球を回して底のスタート口へ転がせばコースに戻れる。 */
-// スタート口 S = 外殻の底の丸い範囲(半径 PORT_R)。ここは外殻そのものがコースの一部として扱われる
-const PORT_R=1.25;
-function T0(w=0.9,rail=0.12){const t=new Turtle(V(-0.66,-R,0),V(1,0,0),V(0,1,0));t.dw=w;t.dr=rail;return t;}
+   コースは球の中の格子(間隔 2)を通る 1 本道。各格子点で「まっすぐ / 左右に曲がる / 壁へ立ち上がる / 縦穴を落ちる」のどれか。
+   「壁へ立ち上がる」は、通路の突き当たりの壁がそのまま次の通路になる(球を 90° 回すと壁が床になる)。
+   こうして通路が上下左右どの向きにも伸び、球全体を使った立体迷路になる。
+   すべてのステージは球の底(スタート口 S)から始まる。落ちた玉は球を回して底へ転がせばコースに戻れる。 */
+const PORT_R=1.25;          // スタート口 S = 外殻の底の丸い範囲。ここは外殻そのものがコースの一部
+const LIM=6.8;              // 格子点は球の中心からこの距離まで
+// 再現できる乱数
+function rng(seed){let a=seed>>>0;return()=>{a=(a+0x6D2B79F5)>>>0;let t=a;t=Math.imul(t^t>>>15,t|1);t^=t+Math.imul(t^t>>>7,t|61);return((t^t>>>14)>>>0)/4294967296;};}
+const vk=v=>v.x+','+v.y+','+v.z;
+// 格子の上の自己交差しない道を探す。moves: S=まっすぐ / L,R=左右 / P=壁へ立ち上がる / D=縦穴を落ちる
+function latticeWalk(seed,n,wt,lim){
+  const rnd=rng(seed),seen=new Set(),out=[];
+  const c0=V(2,-5,0),F0=V(0,1,0),U0=V(-1,0,0);
+  seen.add(vk(c0));seen.add('2,-7,0');
+  const cnt={P:0,D:0};let tries=0;
+  function opts(c,F,U,last){
+    const L=V(0,0,0).crossVectors(U,F);const o=[];
+    const add=(m,nc,nF,nU,w)=>{if(nc.length()>LIM||seen.has(vk(nc)))return;o.push({m,nc,nF,nU,w:w*(0.5+rnd())});};
+    add('S',c.clone().addScaledVector(F,2),F,U,wt.S);
+    if(last!=='L'&&last!=='R'||rnd()<0.5){add('L',c.clone().addScaledVector(L,2),L,U,wt.T);add('R',c.clone().addScaledVector(L,-2),L.clone().negate(),U,wt.T);}
+    if(last!=='P'&&cnt.P<lim.P)add('P',c.clone().addScaledVector(U,2),U,F.clone().negate(),wt.P);
+    // 縦穴: 1 つ手前の格子点の真下に受けの道を置き、そこから下の段の格子点へ進む
+    if(last==='S'&&cnt.D<lim.D){const nc=c.clone().addScaledVector(U,-2),pb=nc.clone().addScaledVector(F,-2);if(!seen.has(vk(pb))&&pb.length()<=LIM)add('D',nc,F,U,wt.D);}
+    return o.sort((a,b)=>b.w-a.w);
+  }
+  function dfs(c,F,U,last){
+    if(out.length>=n)return true;if(++tries>20000)return false;
+    for(const o of opts(c,F,U,last)){
+      const pb=o.m==='D'?vk(o.nc.clone().addScaledVector(o.nF,-2)):null;
+      seen.add(vk(o.nc));if(pb)seen.add(pb);out.push(o);if(o.m==='P'||o.m==='D')cnt[o.m]++;
+      if(dfs(o.nc,o.nF,o.nU,o.m))return true;
+      seen.delete(vk(o.nc));if(pb)seen.delete(pb);out.pop();if(o.m==='P'||o.m==='D')cnt[o.m]--;
+    }
+    return false;
+  }
+  return dfs(c0,F0,U0,'S')?out:null;
+}
+// 道(moves)をタートルでなぞってコースにする。まっすぐが続く所に種類をあてる
+function buildLattice(t,moves,pal,opt){
+  const rnd=rng(opt.seed*7+3);let run=0,pi=0;
+  const flush=()=>{if(!run)return;let left=run;while(left>0){const k=Math.min(left,left===4?2:3);const ty=pal[pi++%pal.length];t.leg(ty[0],Object.assign({},opt.base,ty[1]||{}));t.go(2*k);left-=k;}run=0;};
+  moves.forEach((mv,i)=>{
+    if(mv.m==='S'){run++;return;}
+    flush();
+    if(mv.m==='L'||mv.m==='R')t.leg('corner',opt.turn).go(Math.PI/2,{yaw:mv.m==='L'?90:-90});
+    else if(mv.m==='P')t.leg('bend',opt.bend).go(Math.PI/2,{pitch:90});
+    // 縦穴: 道が途中で切れ、真下 2 の受けの道へ落ちる(受けは広め)
+    else if(mv.m==='D'){t.leg('groove',opt.base).go(0.5);t.jump(-1.5,-2);t.leg('drop',Object.assign({},opt.base,{w:1.6,rail:Math.max(0.25,opt.base.rail||0)})).go(1.0);}
+  });
+  flush();
+  t.leg('goal',{w:1.4,rail:0.35}).go(1.4);
+}
+function T0(w,rail){const t=new Turtle(V(-0.66,-R,0),V(1,0,0),V(0,1,0));t.dw=w;t.dr=rail;return t;}
+// スタートの坂: 底から +x へ転がり、突き当たりの壁を上る(最初の「壁が床になる」)→ 格子 (2,-5,0) へ
 function ramp(t,rail){
   t.leg('port',{w:1.4,rail:0}).go(0.66);
-  t.leg('groove',{w:1.0,rail,w0:2.4,taper:2.2}).go(2.2,{pitch:18}).go(6.6,{wyaw:-180}).go(1.0,{pitch:-13});
+  t.leg('bend',{w:1.1,rail,w0:2.4,taper:1.6}).go(Math.PI,{pitch:90}).go(1.5);
 }
-// 区間の種類: groove=低い溝 / open=壁なしの橋 / beam=細い梁 / twin=2 本レール / ladder=はしご / rings=輪くぐり
-//            wave=波打つ溝 / stairs=段差 / zig(オプション)=左右にくねる / goal=ゴールの受け皿
-// 立体ギミック(球を大きく回さないと通れない):
-//   loop=宙返り / loop2=2 連宙返り / twist=ひねり(道が軸まわりに 1 回転) /
-//   immel=宙返り U ターン(半宙返り+半ひねりで向きが逆になり 1 段上がる) / splits=逆 U ターン(半ひねり+半宙返りで 1 段下がる)
-const CONN={w:1.0,rail:0.22};   // つなぎは広め・高めの溝
-const rXZ=t=>Math.hypot(t.P.x,t.P.z);
-// wyaw の符号: らせんの θ が増える向き(dir=+1)は縦軸まわりの負の回転
-const GIM={
-  loop:(t,o,dir)=>{const r=o.r||0.95;t.ls=-(t.ls||-1);t.leg('loop',o).go(2*Math.PI*r,{pitch:360,shift:-dir*t.ls*(o.shift||0.22)});},  // t.ls: 外・内を交互に
-  loop2:(t,o,dir)=>{const r=o.r||0.95;t.leg('loop2',o).go(4*Math.PI*r,{pitch:720,shift:-dir*(o.shift||0.2)});},
-  twist:(t,o,dir)=>{const L=o.len||4.4;t.leg('twist',o).go(L,{roll:360*(o.turns||1),wyaw:-dir*L/rXZ(t)/D2R});},
-};
-// 宙返り U ターン: 上へ半宙返り(h があれば途中に垂直の壁)→ 逆さのまま半ひねりで起き上がる。向きが逆になり上の段へ
-function immel(t,o={},ndir){const r=o.r||0.9,h=o.h||0,L=o.rollLen||2.4;t.leg('immel',o);
-  if(h)t.go(Math.PI*r/2,{pitch:90}).go(h).go(Math.PI*r/2,{pitch:90});else t.go(Math.PI*r,{pitch:180});
-  t.go(L,{roll:180,wyaw:-ndir*L/rXZ(t)/D2R});}
-// 逆 U ターン: 半ひねりで逆さになり、下へ半宙返り。向きが逆になり下の段へ
-// 中央の立体ギミック: つなぎ → 2 連宙返り(+x へ 2.5 ずれる)→ まっすぐ(むずかしいは ひねり)→ 内側のらせん
-function center(t,y,o,opt={}){t.to('groove',V(-0.3,y,1.2),V(0,0,-1),CONN);
-  // 2 連宙返り: 1 回ごとに +x へ 1.26 ずれる宙返りを 2 つ(間に短いまっすぐ)
-  t.leg('loop',o).go(2*Math.PI*0.95,{pitch:360,shift:0.21});t.leg('groove',CONN).go(1.0);t.leg('loop',o).go(2*Math.PI*0.95,{pitch:360,shift:0.21});
-  // 2 連宙返りの出口 (2.2, y, 1.2) から -z へまっすぐ → 内側のらせん(dir=-1)の θ=0 にそのまま入る
-  t.leg('groove',CONN).go(0.2);}
-function splitS(t,o={}){const r=o.r||0.9,L=o.rollLen||2.4;t.leg('splits',o).go(L,{roll:180}).go(Math.PI*r,{pitch:180});}
+function makeStage(cfg){
+  return()=>{let mv=null,seed=cfg.seed;while(!(mv=latticeWalk(seed,cfg.n,cfg.wt,cfg.lim)))seed++;
+    const t=T0(cfg.base.w,cfg.base.rail);ramp(t,cfg.rampRail);buildLattice(t,mv,cfg.pal,Object.assign({seed},cfg));return t;};
+}
+// 区間の種類: groove=低い溝 / open=壁なしの橋 / beam=細い梁 / rope=綱渡り / twin=2 本レール / ladder=はしご /
+//            rings=輪くぐり / wave=波打つ溝 / holes=穴あき板 / tunnel=トンネル / zig(オプション)=左右にくねる /
+//            corner=曲がり角 / bend=壁へ立ち上がる(壁が床になる) / goal=ゴールの受け皿
 const STAGES=[
- {name:'やさしい',note:'広い溝・高めの壁・らせん 3 周+内側 2 周',build(){
-   const t=T0(1.1,0.3);ramp(t,0.3);
-   const W={w:1.1,rail:0.3},R2={...W,rho:0.66,gap:1.3},WV={...W,amp:0.1,lam:2.0};
-   orbit(t,0,0,1).seq([
-     ['groove',W],['wave',WV],['rings',R2],['groove',{...W,zig:0.35}],['open',{w:1.2,rail:0.1}],['ladder',W],['groove',W],
-     ['wave',WV],['rings',R2],['twin',{}],['groove',{...W,zig:0.35}],['stairs',{...W,step:2}],['groove',W],['twin',{}],
-     ['wave',{...WV,zig:0.3}],['rings',R2],['ladder',W],['open',{w:1.0,rail:0.1}],['groove',{...W,zig:0.35}],['wave',WV],
-     ['twin',{}],['groove',W],['rings',R2],['ladder',W],['wave',WV],['groove',{...W,zig:0.35}],['twin',{}],['groove',W]
-   ],917,7.0,4.8);
-   t.to('groove',V(0.7,0.1,0),V(0,0,1),{w:1.2,rail:0.35});
-   t.leg('loop',{w:1.2,rail:0.4}).go(2*Math.PI*1.0,{pitch:360,shift:-0.24});   // 広い宙返り 1 つ(+x へずれて内側のらせん θ=0 へ)
-   orbit(t,0,0,1).seq([
-     ['groove',W],['stairs',{...W,step:2}],['rings',R2],['wave',WV],['twin',{}],['groove',{...W,zig:0.3}],['stairs',{...W,step:2}],
-     ['ladder',W],['open',{w:1.1,rail:0.1}],['rings',R2],['twin',{}],['wave',WV],['stairs',{...W,step:2}],['groove',W]
-   ],720,-4.4,2.2);
-   t.leg('goal',{w:1.4,rail:0.35}).go(1.4);
-   return t;}},
- {name:'ふつう',note:'宙返り・2 連宙返り・らせん 3 周+内側 2 周',build(){
-   const t=T0(0.9,0.22);ramp(t,0.24);
-   const L={w:0.95,rail:0.24};
-   orbit(t,0,0,1).seq([
-     ['groove'],['twin'],['wave',{amp:0.1,lam:2.0}],['rings',{rho:0.55,gap:1.1}],['groove',{zig:0.4}],['ladder'],
-     ['open',{w:0.8,rail:0.06}],['twin'],['groove'],['wave',{amp:0.1,lam:2.0,zig:0.3}],['rings',{rho:0.52,gap:1.0}],['beam',{w:0.55,rail:0}],
-     ['stairs',{step:2}],['twin'],['groove',{zig:0.4}],['ladder'],['open',{w:0.75,rail:0.06}],['wave',{amp:0.1,lam:2.0}],
-     ['twin'],['groove'],['@loop',L],['rings',{rho:0.52,gap:1.0}],['ladder'],['groove',{zig:0.35}],['@loop',L],['groove'],['twin'],['wave',{amp:0.1,lam:2.0}]
-   ],1097,8.4,4.6);
-   center(t,1.6,L);
-   orbit(t,0,0,-1).seq([
-     ['stairs',{step:2}],['twin'],['rings',{rho:0.55,gap:1.0}],['groove',{zig:0.35}],['open',{w:0.75,rail:0.06}],['stairs',{step:2}],
-     ['wave',{amp:0.1,lam:2.0}],['groove',{w:1.0,rail:0.28}],['rings',{rho:0.6,gap:1.1,w:1.0,rail:0.28}],['groove',{zig:0.35,w:1.0,rail:0.28}],['stairs',{step:2,w:1.0,rail:0.28}],['rings',{rho:0.6,gap:1.1,w:1.0,rail:0.28}],['groove',{w:1.0,rail:0.28}]
-   ],720,-5.0,2.2);
-   t.leg('goal',{w:1.4,rail:0.35}).go(1.4);
-   return t;}},
- {name:'むずかしい',note:'細い梁・段落ち・宙返り 5 つ',build(){
-   const t=T0(0.85,0.12);ramp(t,0.14);
-   const L={w:0.85,rail:0.18};
-   orbit(t,0,0,1).seq([
-     ['groove'],['twin'],['rings',{rho:0.48,gap:1.0}],['groove',{zig:0.4}],['ladder',{rail:0.12}],['beam',{w:0.52,rail:0}],
-     ['wave',{amp:0.13,lam:2.0}],['twin'],['open',{w:0.6,rail:0}],['rings',{rho:0.46,gap:0.9}],['wave',{amp:0.1,lam:2.0,zig:0.4}],['ladder',{rail:0}],
-     ['groove',{w:0.8}],['beam',{w:0.48,rail:0}],['twin'],['wave',{amp:0.13,lam:2.0}],['rings',{rho:0.46,gap:0.9}],['open',{w:0.65,rail:0}],
-     ['groove',{zig:0.45}],['@loop',L],['ladder',{rail:0}],['twin'],['beam',{w:0.48,rail:0}],['@loop',L],['wave',{amp:0.13,lam:2.0}],
-     ['rings',{rho:0.46,gap:0.9}],['open',{w:0.6,rail:0}],['@loop',L],['twin'],['groove',{w:0.8}]
-   ],1097,8.4,4.7);
-   center(t,1.6,L);
-   orbit(t,0,0,-1).seq([
-     ['stairs',{step:2}],['beam',{w:0.48,rail:0}],['gap',10,-0.9],['groove',{w:1.3,rail:0.2}],['twin'],['rings',{rho:0.46,gap:0.95}],
-     ['stairs',{step:2}],['open',{w:0.65,rail:0}],['wave',{amp:0.1,lam:2.0,zig:0.3}],['twin'],['rings',{rho:0.5,gap:1.0,rail:0.16}],
-     ['beam',{w:0.52,rail:0}],['stairs',{step:2}],['rings',{rho:0.46,gap:0.9}],['groove']
-   ],720,-5.0,2.2);
-   t.leg('goal',{w:1.4,rail:0.35}).go(1.4);
-   return t;}}
+ {name:'やさしい',note:'広い溝・高めの壁・壁を上る 4 回',build:makeStage({seed:11,n:50,wt:{S:1.6,T:0.5,P:0.3,D:0.3},lim:{P:5,D:2},
+   base:{w:1.15,rail:0.3},turn:{w:1.2,rail:0.35},bend:{w:1.2,rail:0.4},rampRail:0.4,
+   pal:[['groove'],['wave',{amp:0.1,lam:2.0}],['rings',{rho:0.66,gap:1.3}],['tunnel'],['groove',{zig:0.3}],['holes',{w:1.8,rail:0.3}],['groove'],['ladder'],['groove']]})},
+ {name:'ふつう',note:'壁を上る 9 回・縦穴・穴あき板',build:makeStage({seed:23,n:58,wt:{S:1.5,T:0.5,P:0.6,D:0.4},lim:{P:10,D:3},
+   base:{w:0.95,rail:0.22},turn:{w:1.0,rail:0.28},bend:{w:1.0,rail:0.32},rampRail:0.32,
+   pal:[['groove'],['twin'],['holes',{w:1.6,rail:0.2}],['rings',{rho:0.55,gap:1.1}],['wave',{amp:0.1,lam:2.0}],['ladder'],['tunnel'],
+        ['groove',{zig:0.35}],['open',{w:0.8,rail:0.06}],['beam',{w:0.6,rail:0}],['twin'],['groove']]})},
+ {name:'むずかしい',note:'壁を上る 14 回・綱渡り・細い梁',build:makeStage({seed:37,n:64,wt:{S:1.4,T:0.5,P:0.8,D:0.5},lim:{P:14,D:4},
+   base:{w:0.85,rail:0.14},turn:{w:0.95,rail:0.2},bend:{w:0.95,rail:0.24},rampRail:0.28,
+   pal:[['twin'],['holes',{w:1.5,rail:0.12}],['beam',{w:0.5,rail:0}],['rings',{rho:0.47,gap:0.95}],['ladder',{rail:0.1}],['rope'],
+        ['wave',{amp:0.13,lam:2.0}],['open',{w:0.6,rail:0}],['tunnel'],['groove',{zig:0.4}],['twin'],['beam',{w:0.48,rail:0}]]})}
 ];
 
 /* ===== three.js ===== */
@@ -296,7 +275,8 @@ const scene=new THREE.Scene();
 const camera=new THREE.PerspectiveCamera(40,1,0.1,200);
 const hemi=new THREE.HemisphereLight(0xffffff,0x8890a0,0.6);scene.add(hemi);
 const sun=new THREE.DirectionalLight(0xffffff,0.7);sun.position.set(4,10,6);scene.add(sun);
-const course=new THREE.Group();scene.add(course);      // 球と一緒に回る
+const world=new THREE.Group();scene.add(world);           // 表示用の回転(視点)。物理には関係しない
+const course=new THREE.Group();world.add(course);      // 球と一緒に回る
 const content=new THREE.Group();course.add(content);    // ステージごとに作り直す
 const mats={
   solid:new THREE.MeshStandardMaterial({vertexColors:true,roughness:.55,metalness:.05}),
@@ -318,8 +298,8 @@ const tex=(()=>{const c=document.createElement('canvas');c.width=128;c.height=64
   g.fillStyle='#fff';g.fillRect(0,0,128,64);g.fillStyle='#d23';for(let i=0;i<8;i+=2)g.fillRect(i*16,0,16,64);
   g.fillStyle='#fff';g.beginPath();g.arc(64,32,10,0,7);g.fill();return new THREE.CanvasTexture(c);})();
 mats.ball.map=tex;
-const ballMesh=new THREE.Mesh(new THREE.SphereGeometry(BR,24,16),mats.ball);scene.add(ballMesh);
-const ghostMesh=new THREE.Mesh(new THREE.SphereGeometry(BR*1.7,16,12),mats.ghost);ghostMesh.renderOrder=999;scene.add(ghostMesh);  // コースの裏でも玉の位置がわかる光
+const ballMesh=new THREE.Mesh(new THREE.SphereGeometry(BR,24,16),mats.ball);world.add(ballMesh);
+const ghostMesh=new THREE.Mesh(new THREE.SphereGeometry(BR*1.7,16,12),mats.ghost);ghostMesh.renderOrder=999;world.add(ghostMesh);  // コースの裏でも玉の位置がわかる光
 
 const PAL={light:{ghost:0xd9480f,shell:0x6a7a92,line:0x7a8aa5,hemi:0.6,sun:0.7},dark:{ghost:0xff9a6a,shell:0xaec4ee,line:0x8fa4cc,hemi:0.6,sun:0.7}};
 let themeMode='auto';
@@ -374,12 +354,13 @@ function legColor(i,n,type){
 }
 function buildLeg(leg,li){
   let fr=leg.fr;const w=leg.w,rh=leg.rail||0,col=legColor(li,legs.length,leg.type),dark=col.clone().multiplyScalar(0.72);
+  if(leg.type==='holes'){let L=0;for(let k=1;k<fr.length;k++)L+=fr[k].P.distanceTo(fr[k-1].P);leg.zig=w/3;leg.zigN=Math.max(1,Math.round(L/2.6));}
   if(leg.type==='wave'||leg.zig){ // 波(上下)・くねり(左右)は中心線をずらして作る
     {const d=[];fr.forEach((f,k)=>{if(k){const g=fr[k-1];d.push({P:g.P.clone().lerp(f.P,.5),F:g.F.clone().add(f.F).normalize(),U:g.U.clone().add(f.U).normalize()});}d.push(f);});fr=d;}
     let s=0,tot=0;for(let k=1;k<fr.length;k++)tot+=fr[k].P.distanceTo(fr[k-1].P);
     const fr0=fr;fr=fr.map((f,k)=>{if(k)s+=f.P.distanceTo(fr0[k-1].P);const P=f.P.clone();
       if(leg.type==='wave'){const win=Math.max(0,Math.min(1,s/0.6,(tot-s)/0.6));P.addScaledVector(f.U,leg.amp*Math.sin(2*Math.PI*s/leg.lam)*win);}
-      if(leg.zig){const Rv=V(0,0,0).crossVectors(f.F,f.U);P.addScaledVector(Rv,leg.zig*Math.sin(2*Math.PI*s/tot));}
+      if(leg.zig){const Rv=V(0,0,0).crossVectors(f.F,f.U);P.addScaledVector(Rv,leg.zig*Math.sin(2*Math.PI*(leg.zigN||1)*s/tot));}
       return{P,F:f.F,U:f.U};});}
   leg.bfr=fr;
   if(leg.type==='port')return; // 外殻そのものが床
@@ -392,6 +373,17 @@ function buildLeg(leg,li){
       const mid=A.P.clone().addScaledVector(f,L/2);
       addBox(mid.clone().addScaledVector(U0,-T/2),f,U0,r,L/2+0.03,T/2,w/2,col,li);
       if(rh)for(const s of[-1,1])addBox(mid.clone().addScaledVector(U0,(rh-T*0.5)/2).addScaledVector(r,s*(w/2+RW/2)),f,U0,r,L/2+0.03,(rh+T*0.5)/2,RW/2,dark,li);}
+    return;}
+  if(leg.type==='holes'){ // 穴あき板: 左・中・右の 3 本の帯。玉の通り道の帯だけが続き、ほかは穴になる
+    const f0=leg.fr;let tot=0;for(let k=1;k<f0.length;k++)tot+=f0[k].P.distanceTo(f0[k-1].P);
+    // 帯ごとに「床あり」を決め、玉より短い穴(1 区切りだけの穴)は埋める(はまり込み防止)
+    const on=[[],[],[]];let s0=0;
+    for(let i=0;i+1<f0.length;i++){const L=f0[i].P.distanceTo(f0[i+1].P),sn=Math.sin(2*Math.PI*leg.zigN*(s0+L/2)/tot);s0+=L;
+      const last=i===0||i+2===f0.length;on[0].push(last||sn<0.45);on[1].push(last||Math.abs(sn)<0.85);on[2].push(last||sn>-0.45);}
+    on.forEach(a=>{for(let i=0;i<a.length;i++)if(!a[i]){let j=i;while(j<a.length&&!a[j])j++;if(j-i<2)for(let k=i;k<j;k++)a[k]=true;i=j;}});
+    for(let i=0;i+1<f0.length;i++){const b=segBasis(f0[i],f0[i+1]);
+      [-1,0,1].forEach((k,si)=>{if(on[si][i])addBox(b.mid.clone().addScaledVector(b.u,-T/2).addScaledVector(b.r,k*w/3),b.f,b.u,b.r,b.L/2+OV,T/2,w/6+0.002,k?col:dark,li);});
+      if(rh)rails(b,rh);}
     return;}
   for(let i=0;i+1<fr.length;i++){
     const b=segBasis(fr[i],fr[i+1]);
@@ -412,6 +404,7 @@ function buildLeg(leg,li){
         const ww=leg.w0?leg.w0+(w-leg.w0)*tk:w,hh=Math.max(rh,fh);
         addBox(b.mid.clone().addScaledVector(b.u,-T/2),b.f,b.u,b.r,b.L/2+OV,T/2,ww/2,col,li);
         if(hh>0.02)rails(b,hh,ww);
+        if(leg.type==='tunnel')addBox(b.mid.clone().addScaledVector(b.u,0.64),b.f,b.u,b.r,b.L/2+OV,0.025,ww/2+RW,dark,li); // トンネルの天井
       }
     }
     sAcc+=b.L;
@@ -437,6 +430,7 @@ function buildStage(i){
   while(content.children.length){const m=content.children[0];content.remove(m);if(m.geometry)m.geometry.dispose();if(m.material&&m.material.map){m.material.map.dispose();m.material.dispose();}}
   legs=S.build().legs;
   // 細くなる継ぎ目は自動で漏斗にする(急に細い区間へ渡らなくてよいように)
+  legs.forEach(l=>{if(l.type==='rope'){l.w=0.32;l.rail=0;}});   // 綱渡り
   const effW=l=>l.type==='twin'?0.34:l.w;
   legs.forEach((l,i)=>{if(i<2||l.w0||l.type==='stairs'||l.type==='goal')return;const p=legs[i-1];if(p.type==='port')return;
     if(effW(l)<effW(p)-0.15){l.w0=effW(p);l.taper=Math.min(1.4,(l.fr.length-1)*0.33*0.5);l.r0=p.type==='twin'?0:(p.rail||0);}});
@@ -451,13 +445,14 @@ function buildStage(i){
     const sp=numberSprite(label,leg.type==='goal'||li===0?'#1f9d5c':'#'+legColor(li,0,leg.type).clone().multiplyScalar(0.7).getHexString());
     sp.position.copy(f.P).addScaledVector(f.U,0.75);content.add(sp);
     leg.bfr.forEach((p,k)=>{if(path.length)cum+=p.P.distanceTo(path[path.length-1].P);
-      path.push({P:p.P,U:p.U,leg:li,cum,narrow:/twin|beam|open|rings|loop|immel|splits|twist/.test(leg.type),gim:/loop|immel|splits|twist/.test(leg.type)||leg.w<0.7});});
+      path.push({P:p.P,U:p.U,leg:li,cum,narrow:/twin|beam|open|rings|loop|rope|holes|bend/.test(leg.type),gim:/loop|bend/.test(leg.type)||leg.w<0.7});});
   });
   resetRun();
 }
 
 /* ===== 状態 ===== */
 const st={pos:V(0,0,0),vel:V(0,0,0),cur:0,best:0,falls:0,t:0,started:false,finished:false,fallen:false,bot:false,penalty:0};
+const view={q:new THREE.Quaternion(),t:new THREE.Quaternion()};   // 視点: 表示だけを回す(玉は動かない)
 const q=new THREE.Quaternion(),qT=new THREE.Quaternion(),qi=new THREE.Quaternion(),omega=V(0,0,0);
 const tq=new THREE.Quaternion(),tq2=new THREE.Quaternion(),tv=V(0,0,0),tv2=V(0,0,0),nl=V(0,0,0),nw=V(0,0,0),pl=V(0,0,0),DOWN=V(0,-1,0),UPW=V(0,1,0);
 function placeAt(legIdx,k){
@@ -468,7 +463,7 @@ function placeAt(legIdx,k){
 }
 function resetRun(){
   q.identity();qT.identity();qi.identity();omega.set(0,0,0);
-  Object.assign(st,{cur:0,best:0,falls:0,t:0,started:false,finished:false,fallen:false,onCourse:false,shellT:0,penalty:0});
+  Object.assign(st,{cur:0,best:0,falls:0,t:0,started:false,finished:false,fallen:false,onCourse:false,shellT:0,penalty:0,hold:true,usedResume:false});view.q.identity();view.t.identity();
   placeAt(0,2);document.getElementById('result').hidden=true;updateHud();
 }
 
@@ -517,6 +512,7 @@ function stepRot(dt){
 }
 function sim(dt){
   if(st.finished)return;
+  if(st.hold&&!st.bot)return;   // タップ待ち: 玉も球も止めておく
   if(st.bot)botControl(dt);
   stepRot(dt);
   st.vel.y-=G*dt;st.vel.multiplyScalar(1-0.03*dt);
@@ -549,8 +545,8 @@ function sim(dt){
 
 /* ===== ボット(検証用)。人がやるのと同じく「今いる路面を水平に保ち、進む向きへ少し傾ける」だけで球を回す =====
    前後: 速すぎれば逆へ傾けて減速 / 左右: 中心線からのずれを PD で戻す。経路は各区間の中心線(コース座標)。 */
-let bi=0,botGim=false,BOTVG=3.0,BOTLA=0.4,BOTV=1.6,BOTF=0.9,BOTN=0.55,BOTL=0.12,BOTP=2.0,BOTD=2.0,BOTC=0.3,BOTS=0.35,BOTI=0.8,bIF=0,botDbg=null;
-function botReset(){bIF=0;bv.set(0,0,0);bvf.set(0,0,0);pl.copy(st.pos).applyQuaternion(qi);let b=1e9;for(let i=0;i<path.length;i++){const d=path[i].P.distanceTo(pl);if(d<b){b=d;bi=i;}}}
+let bi=0,biHi=0,botGim=false,BOTVG=3.0,BOTLA=0.4,BOTV=1.6,BOTF=0.9,BOTN=0.55,BOTL=0.12,BOTP=2.0,BOTD=2.0,BOTC=0.3,BOTS=0.35,BOTI=0.8,bIF=0,botDbg=null;
+function botReset(){biHi=0;bIF=0;bv.set(0,0,0);bvf.set(0,0,0);pl.copy(st.pos).applyQuaternion(qi);let b=1e9;for(let i=0;i<path.length;i++){const d=path[i].P.distanceTo(pl);if(d<b){b=d;bi=i;}}}
 const bU=V(0,0,0),bF=V(0,0,0),bR=V(0,0,0),bv=V(0,0,0),bvf=V(0,0,0),ba=V(0,0,0);let BOTSF=0.15;
 function botControl(dt){
   st.started=true;
@@ -561,10 +557,12 @@ function botControl(dt){
   let b=1e9,bj=bi;const lo=Math.max(0,bi-4),hi=Math.min(path.length,bi+14);
   for(let k=lo;k<hi;k++){const d=tv.copy(path[k].P).addScaledVector(path[k].U,BR).distanceTo(pl);if(d<=b){b=d;bj=k;}}
   if(b>1.3)botReset();else bi=bj;
+  if(bi>biHi)biHi=bi;else if(biHi-bi>6)biHi=bi;   // 少し転がり戻っても、いちばん先まで行った所の向きを保つ(行ったり来たりを防ぐ)
   const n=path.length,p=path[bi],k2=Math.min(n-1,bi+1),k1=k2-1;
-  bU.copy(p.U);
+  bU.copy(path[biHi].U);
   // 立体ギミックでは少し先の路面の向きを先取りして球を回す(人が先回りして回すのと同じ)
-  botGim=p.gim;if(p.gim&&BOTLA>0){let j=bi;while(j<n-1&&path[j].cum-p.cum<BOTLA)j++;bU.add(path[j].U).normalize();}bF.copy(path[k2].P).sub(path[k1].P);if(bF.lengthSq()<1e-8)bF.copy(path[Math.min(n-1,bi+2)].P).sub(p.P);
+  const ph=path[biHi];botGim=p.gim||ph.gim;if(botGim&&BOTLA>0){let j=biHi;while(j<n-1&&path[j].cum-ph.cum<BOTLA)j++;bU.add(path[j].U).normalize();}bF.copy(path[k2].P).sub(path[k1].P);if(bF.lengthSq()<1e-8)bF.copy(path[Math.min(n-1,bi+2)].P).sub(p.P);
+  if(bF.length()>0.8&&k1>0)bF.copy(path[k1].P).sub(path[k1-1].P);   // 縦穴などの飛び: 手前の向きのまま進んで落ちる
   bF.addScaledVector(bU,-bF.dot(bU)).normalize();bR.crossVectors(bF,bU);
   // 中心線からの横ずれ(最寄りの線分へ射影)
   tv.copy(pl).sub(path[k1].P);const lat=tv.dot(bR);
@@ -585,19 +583,21 @@ function botControl(dt){
 
 /* ===== 入力: ドラッグで球を自由に回す(トラックボール) ===== */
 const keys={},ptrs=new Map();let lastTwist=null;
-function camAxes(){camera.updateMatrixWorld();const e=camera.matrixWorld.elements;return{r:V(e[0],e[1],e[2]).normalize(),u:V(e[4],e[5],e[6]).normalize(),f:V(e[8],e[9],e[10]).normalize()};}
-function rotTarget(axis,ang){if(!ang)return;tq.setFromAxisAngle(axis,ang);qT.premultiply(tq).normalize();if(gyro.on)gyro.base.premultiply(tq).normalize();
+function camAxes(){camera.updateMatrixWorld();const e=camera.matrixWorld.elements,vi=view.q.clone().invert();   // 画面の軸を、視点の回転を外した物理の軸に直す
+  return{r:V(e[0],e[1],e[2]).normalize().applyQuaternion(vi),u:V(e[4],e[5],e[6]).normalize().applyQuaternion(vi),f:V(e[8],e[9],e[10]).normalize().applyQuaternion(vi)};}
+function rotTarget(axis,ang){if(!ang||st.hold)return;tq.setFromAxisAngle(axis,ang);qT.premultiply(tq).normalize();if(gyro.on)gyro.base.premultiply(tq).normalize();
   // 溜めすぎない(最大 2.6rad 先まで)
   tq.copy(qT).multiply(tq2.copy(q).invert());if(tq.w<0){tq.x=-tq.x;tq.y=-tq.y;tq.z=-tq.z;tq.w=-tq.w;}
   const a=2*Math.acos(clamp(tq.w,-1,1));if(a>2.6){qT.copy(q).slerp(qT,2.6/a);}st.started=true;}
-cv.addEventListener('pointerdown',e=>{ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});cv.setPointerCapture(e.pointerId);lastTwist=null;});
+function releaseHold(){if(!st.hold)return false;st.hold=false;qT.copy(q);return true;}
+cv.addEventListener('pointerdown',e=>{if(releaseHold())return;ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});cv.setPointerCapture(e.pointerId);lastTwist=null;});
 cv.addEventListener('pointermove',e=>{const p=ptrs.get(e.pointerId);if(!p)return;const dx=e.clientX-p.x,dy=e.clientY-p.y;p.x=e.clientX;p.y=e.clientY;
   const A=camAxes();
   if(ptrs.size>=2){const [a,b]=[...ptrs.values()];const ang=Math.atan2(b.y-a.y,b.x-a.x);if(lastTwist!==null){let d=ang-lastTwist;if(d>Math.PI)d-=2*Math.PI;if(d<-Math.PI)d+=2*Math.PI;rotTarget(A.f,-d);}lastTwist=ang;return;}
   const k=0.009;const ax=A.u.clone().multiplyScalar(dx).add(A.r.clone().multiplyScalar(dy));const l=ax.length();if(l>0)rotTarget(ax.divideScalar(l),l*k);});
 const endP=e=>{ptrs.delete(e.pointerId);lastTwist=null;};
 cv.addEventListener('pointerup',endP);cv.addEventListener('pointercancel',endP);
-addEventListener('keydown',e=>{const k=e.key.toLowerCase();
+addEventListener('keydown',e=>{const k=e.key.toLowerCase();if(!paused&&st.hold&&k!=='r'&&!e.ctrlKey&&!e.metaKey){releaseHold();if(k.startsWith('arrow')||k===' ')e.preventDefault();return;}
   if(['arrowup','arrowdown','arrowleft','arrowright','w','a','s','d','q','e','shift'].includes(k)){keys[k]=true;if(k!=='shift')e.preventDefault();}
   else if(k==='r'&&!e.ctrlKey&&!e.metaKey){buildStage(stageIdx);}});
 addEventListener('keyup',e=>{keys[e.key.toLowerCase()]=false;});
@@ -610,7 +610,7 @@ function applyKeys(dt){const A=camAxes(),s=(keys.shift?4:1.6)*dt;
 /* ===== ジャイロ(スマホの傾きで球を回す)。ON にした時の持ち方を基準にし、そこからの傾きをそのまま球の傾きにする ===== */
 const gyro={on:false,base:new THREE.Quaternion(),b0:null,g0:null,seen:false,gain:1.3};
 function onOrient(e){
-  if(!gyro.on||e.beta==null||e.gamma==null)return;gyro.seen=true;
+  if(!gyro.on||e.beta==null||e.gamma==null)return;gyro.seen=true;if(st.hold)return;
   let b=e.beta,g=e.gamma;const ang=(screen.orientation&&screen.orientation.angle)||window.orientation||0;
   if(ang===90){const t=b;b=-g;g=t;}else if(ang===-90||ang===270){const t=b;b=g;g=-t;}else if(ang===180){b=-b;g=-g;}
   if(gyro.b0===null){gyro.b0=b;gyro.g0=g;}
@@ -644,28 +644,38 @@ const SKINS=[
   {id:'stripe',name:'しま玉',need:null,css:'repeating-linear-gradient(90deg,#d23 0 6px,#fff 6px 12px)'},
   {id:'glass',name:'ビー玉',need:0,css:'radial-gradient(circle at 35% 30%,#fff,#6fc3ff 45%,#1d6fb8)'},
   {id:'metal',name:'はがね玉',need:1,css:'radial-gradient(circle at 35% 30%,#fff,#b9c0cc 40%,#4d5563)'},
-  {id:'gold',name:'金の玉',need:2,css:'radial-gradient(circle at 35% 30%,#fff6c8,#ffc83d 45%,#a86b00)'}];
-let save={skin:'stripe'};
+  {id:'gold',name:'金の玉',need:2,css:'radial-gradient(circle at 35% 30%,#fff6c8,#ffc83d 45%,#a86b00)'},
+  // 「到達点から」を使わずにクリア(ノーリトライ)でもらえる特別なスキン
+  {id:'neon',name:'ネオン玉',need:0,pure:true,css:'radial-gradient(circle at 35% 30%,#eaffff,#2ef2ff 40%,#0a6f86)'},
+  {id:'star',name:'星くず玉',need:1,pure:true,css:'radial-gradient(circle at 30% 30%,#fff 0 2px,transparent 3px),radial-gradient(circle at 65% 60%,#fff 0 1.5px,transparent 2.5px),radial-gradient(circle at 40% 70%,#ffe 0 1px,transparent 2px),radial-gradient(circle at 35% 30%,#4a5aa8,#141a3a 70%)'},
+  {id:'rainbow',name:'虹の玉',need:2,pure:true,css:'conic-gradient(#ff4d4d,#ffb84d,#fff04d,#4dff7a,#4dc3ff,#9a4dff,#ff4d4d)'}];
+let save={skin:'stripe',pure:{}};
 try{save=Object.assign(save,JSON.parse(localStorage.getItem('mazeball.save.v1')||'{}')||{});}catch(e){}
 function saveSave(){try{localStorage.setItem('mazeball.save.v1',JSON.stringify(save));}catch(e){}}
-const unlocked=sk=>sk.need===null||!!best[sk.need];
+const unlocked=sk=>sk.need===null||(sk.pure?!!(save.pure&&save.pure[sk.need]):!!best[sk.need]);
+// 星くず・虹の模様
+const skinTex={};
+function makeSkinTex(id){if(skinTex[id])return skinTex[id];const c=document.createElement('canvas');c.width=128;c.height=64;const g=c.getContext('2d');
+  if(id==='rainbow'){for(let i=0;i<128;i++){g.fillStyle='hsl('+(i/128*360)+',90%,60%)';g.fillRect(i,0,1,64);}}
+  else{g.fillStyle='#1a2150';g.fillRect(0,0,128,64);const r=rng(5);for(let i=0;i<70;i++){g.fillStyle=i%5?'#fff':'#ffe08a';g.beginPath();g.arc(r()*128,r()*64,0.6+r()*1.4,0,7);g.fill();}}
+  return skinTex[id]=new THREE.CanvasTexture(c);}
 function applySkin(id){const sk=SKINS.find(k=>k.id===id&&unlocked(k))||SKINS[0];save.skin=sk.id;const m=mats.ball;
-  m.map=sk.id==='stripe'?tex:null;m.transparent=sk.id==='glass';m.opacity=sk.id==='glass'?0.62:1;
-  m.color.setHex({stripe:0xffffff,glass:0x7fcfff,metal:0xd4dae4,gold:0xffc83d}[sk.id]);
-  m.metalness={stripe:0.25,glass:0.1,metal:0.85,gold:0.7}[sk.id];m.roughness={stripe:0.3,glass:0.05,metal:0.22,gold:0.25}[sk.id];
-  m.emissive.setHex({stripe:0x000000,glass:0x0a2a44,metal:0x1a1d22,gold:0x4a2c00}[sk.id]);m.needsUpdate=true;}
+  m.map=sk.id==='stripe'?tex:(sk.id==='star'||sk.id==='rainbow')?makeSkinTex(sk.id):null;m.transparent=sk.id==='glass';m.opacity=sk.id==='glass'?0.62:1;
+  m.color.setHex({stripe:0xffffff,glass:0x7fcfff,metal:0xd4dae4,gold:0xffc83d,neon:0x2ef2ff,star:0xffffff,rainbow:0xffffff}[sk.id]);
+  m.metalness={stripe:0.25,glass:0.1,metal:0.85,gold:0.7,neon:0.1,star:0.3,rainbow:0.2}[sk.id];m.roughness={stripe:0.3,glass:0.05,metal:0.22,gold:0.25,neon:0.3,star:0.35,rainbow:0.3}[sk.id];
+  m.emissive.setHex({stripe:0x000000,glass:0x0a2a44,metal:0x1a1d22,gold:0x4a2c00,neon:0x0b8fa3,star:0x10143a,rainbow:0x222222}[sk.id]);m.needsUpdate=true;}
 /* ----- スタートメニュー ----- */
 let paused=true,menuStage=0;
 function buildNav(){
   $('curstage').textContent='ステージ'+(stageIdx+1)+' '+S.name;
   const ms=$('mstages');ms.innerHTML='';
   STAGES.forEach((s,i)=>{const b=document.createElement('button');b.setAttribute('aria-pressed',i===menuStage);
-    const bt=best[i]?'ベスト '+fmt(best[i].time)+'(落下 '+best[i].falls+')':'未クリア';
+    const bt=(best[i]?'ベスト '+fmt(best[i].time)+'(落下 '+best[i].falls+')':'未クリア')+(save.pure&&save.pure[i]?' ★ノーリトライ':'');
     b.innerHTML='<b>'+(i+1)+'. '+s.name+'</b><small>'+s.note+'</small><small>'+bt+'</small>';
     b.onclick=()=>{menuStage=i;buildNav();};ms.appendChild(b);});
   const sk=$('mskins');sk.innerHTML='';
   SKINS.forEach(k=>{const b=document.createElement('button');const ok=unlocked(k);b.disabled=!ok;b.setAttribute('aria-pressed',save.skin===k.id);
-    b.innerHTML='<span class="sw" style="background:'+k.css+'"></span>'+k.name+'<small>'+(ok?'使える':'ステージ'+(k.need+1)+'をクリア')+'</small>';
+    b.innerHTML='<span class="sw" style="background:'+k.css+'"></span>'+k.name+'<small>'+(ok?'使える':'ステージ'+(k.need+1)+(k.pure?'をノーリトライ':'を')+'クリア')+'</small>';
     b.onclick=()=>{applySkin(k.id);saveSave();buildNav();};sk.appendChild(b);});
 }
 function openMenu(){paused=true;menuStage=stageIdx;$('result').hidden=true;$('menu').hidden=false;buildNav();}
@@ -690,21 +700,25 @@ function updateHud(){const n=legs.length-1;$('time').textContent=st.t.toFixed(1)
 function onFinish(){
   const prev=best[stageIdx];const isNew=!prev||st.t<prev.time;
   const before=SKINS.filter(unlocked).map(k=>k.id);
+  const pure=!st.usedResume;if(pure){save.pure=save.pure||{};save.pure[stageIdx]=true;saveSave();}   // 「到達点から」を使わずにクリア
   if(isNew){best[stageIdx]={time:+st.t.toFixed(2),falls:st.falls};saveBest();}
   $('rname').textContent='ステージ'+(stageIdx+1)+' '+S.name+'(全 '+(legs.length-1)+' 区間)';$('rtime').textContent=fmt(st.t);$('rfalls').textContent=st.falls+' 回';
   $('rbest').innerHTML=fmt(best[stageIdx].time)+(isNew?' <span class="new">新記録!</span>':'');
   $('next').style.display=stageIdx<STAGES.length-1?'':'none';
   // 新しいスキン
   const got=SKINS.filter(k=>unlocked(k)&&!before.includes(k.id));const rs=$('rskin');
-  if(got.length){rs.hidden=false;rs.innerHTML='<span class="sw" style="background:'+got[0].css+'"></span>新しいスキン「'+got[0].name+'」を手に入れた!(メニューで選べます)';}else rs.hidden=true;
+  let html=pure?'<b>★ ノーリトライ クリア!</b> ':'';
+  got.forEach(k=>{html+='<span class="sw" style="background:'+k.css+'"></span>「'+k.name+'」を手に入れた! ';});
+  if(html){rs.hidden=false;rs.innerHTML=html+(got.length?'(メニューで選べます)':'');}else rs.hidden=true;
   $('result').hidden=false;const card=$('result').firstElementChild;card.classList.remove('pop');void card.offsetWidth;card.classList.add('pop');
   if(!st.bot)confetti();buildNav();
 }
 $('restart').onclick=()=>buildStage(stageIdx);
 $('again').onclick=()=>startGame(stageIdx);
 $('next').onclick=()=>startGame(stageIdx+1);
-$('home').onclick=()=>{qT.identity();if(gyro.on){gyro.base.identity();gyro.b0=gyro.g0=null;}};
-$('resume').onclick=()=>{if(st.finished)return;placeAt(Math.max(1,st.best),1);st.t+=10;st.started=true;toast('区間 '+Math.max(1,st.best)+' から再開(+10 秒)');};
+// 向きを戻す: 球は回さず、コースが最初の向きに見えるよう視点だけを回す(重力の向きは画面の矢印で示す)
+$('home').onclick=()=>{view.t.copy(q).invert();if(gyro.on){gyro.b0=gyro.g0=null;gyro.base.copy(qT);}};
+$('resume').onclick=()=>{if(st.finished)return;placeAt(Math.max(1,st.best),1);st.t+=10;st.started=true;st.hold=true;st.usedResume=true;toast('区間 '+Math.max(1,st.best)+' から再開(+10 秒)');};
 $('theme').onclick=()=>{const o=['auto','light','dark'];setTheme(o[(o.indexOf(themeMode)+1)%3]);try{localStorage.setItem('mazeball.theme',themeMode);}catch(e){}};
 function setTheme(m){themeMode=m;const r=document.documentElement;if(m==='auto')r.removeAttribute('data-theme');else r.setAttribute('data-theme',m);
   $('theme').textContent='テーマ: '+({auto:'自動',light:'ライト',dark:'ダーク'})[m];applyPalette();}
@@ -717,10 +731,16 @@ if(window.ResizeObserver)new ResizeObserver(resize).observe($('stage'));addEvent
 
 /* ===== メインループ ===== */
 let last=performance.now(),acc=0;
-const idleQ=new THREE.Quaternion();let idleA=0;
+const idleQ=new THREE.Quaternion(),idleC=new THREE.Quaternion();let idleA=0;
 function render(){
-  if(paused){idleA+=0.004;idleQ.setFromAxisAngle(V(0.2,1,0.1).normalize(),idleA);course.quaternion.copy(idleQ);ballMesh.visible=ghostMesh.visible=false;}
+  if(paused){idleA+=0.004;idleC.setFromAxisAngle(V(0.2,1,0.1).normalize(),idleA);course.quaternion.copy(idleC);ballMesh.visible=ghostMesh.visible=false;}
   else{course.quaternion.copy(q);ballMesh.visible=ghostMesh.visible=true;}
+  view.q.slerp(view.t,0.12);world.quaternion.copy(paused?idleQ.identity():view.q);
+  // 重力の向き(視点を回したときだけ出す)
+  const ang=2*Math.acos(Math.min(1,Math.abs(view.q.w)));$('grav').hidden=paused||ang<0.09;
+  if(ang>=0.09){camera.updateMatrixWorld();const e=camera.matrixWorld.elements,g=V(0,-1,0).applyQuaternion(view.q);
+    const a=Math.atan2(g.dot(V(e[0],e[1],e[2])),-g.dot(V(e[4],e[5],e[6])))*180/Math.PI;$('garrow').setAttribute('transform','rotate('+(-a).toFixed(1)+' 20 20)');}
+  $('tap').hidden=!(st.hold&&!paused&&!st.finished);
   ballMesh.position.copy(st.pos);ghostMesh.position.copy(st.pos);renderer.render(scene,camera);}
 function frame(now){requestAnimationFrame(frame);
   const dt=Math.min(0.05,(now-last)/1000);last=now;
@@ -729,24 +749,24 @@ function frame(now){requestAnimationFrame(frame);
 
 /* ===== 検証用フック(window.__mb)。UI からは使わない ===== */
 window.__mb={
-  state:()=>({dbg:botDbg,om:omega.toArray().map(v=>+v.toFixed(3)),qq:q.toArray().map(v=>+v.toFixed(3)),vrel:+st.vel.clone().sub(V(0,0,0).crossVectors(omega,st.pos)).length().toFixed(2),loc:st.pos.clone().applyQuaternion(qi).toArray().map(v=>+v.toFixed(2)),bi,w:+omega.length().toFixed(2),v:+st.vel.length().toFixed(2),stage:stageIdx,cur:st.cur,best:st.best,n:legs.length-1,falls:st.falls,t:+st.t.toFixed(2),finished:st.finished,fallen:st.fallen,pos:st.pos.toArray().map(v=>+v.toFixed(2))}),
+  state:()=>({vq:view.q.toArray().map(v=>+v.toFixed(3)),hold:st.hold,used:st.usedResume,dbg:botDbg,om:omega.toArray().map(v=>+v.toFixed(3)),qq:q.toArray().map(v=>+v.toFixed(3)),vrel:+st.vel.clone().sub(V(0,0,0).crossVectors(omega,st.pos)).length().toFixed(2),loc:st.pos.clone().applyQuaternion(qi).toArray().map(v=>+v.toFixed(2)),bi,w:+omega.length().toFixed(2),v:+st.vel.length().toFixed(2),stage:stageIdx,cur:st.cur,best:st.best,n:legs.length-1,falls:st.falls,t:+st.t.toFixed(2),finished:st.finished,fallen:st.fallen,pos:st.pos.toArray().map(v=>+v.toFixed(2))}),
   load:i=>{$('menu').hidden=true;$('result').hidden=true;paused=false;buildStage(i);buildNav();},
   menu:()=>openMenu(),
   fx:()=>confetti(),
   // ボットで走らせる(実際の sim と同じ物理)。untilLeg を超えたら止まる
-  autoplay:(maxSec=600,untilLeg=null)=>{st.bot=true;let n=0;const lim=maxSec/DT,log=[];let lastBest=-1,lastT=0;
+  autoplay:(maxSec=600,untilLeg=null)=>{st.bot=true;st.hold=false;let n=0;const lim=maxSec/DT,log=[];let lastBest=-1,lastT=0;
     let lastCur=-1,curT=0,lastBi=-1,shakes=0;
     while(!st.finished&&n++<lim&&(untilLeg===null||st.best<untilLeg)){sim(DT);if(st.best!==lastBest){lastBest=st.best;lastT=st.t;}
       if(st.cur!==lastCur||Math.abs(bi-lastBi)>2){lastCur=st.cur;lastBi=bi;curT=st.t;}
-      // 45 秒どこにも進まない(はまった)ときは、人と同じく球を大きく回して玉を外す
-      if(st.t-curT>45&&!st.fallen){shakes++;tq.setFromAxisAngle(V(Math.sin(shakes*2.1),0.3,Math.cos(shakes*1.3)).normalize(),2.4);qT.premultiply(tq);st.bot=false;for(let k=0;k<480;k++)sim(DT);st.bot=true;botReset();curT=st.t;log.push('shake@'+st.cur);}
+      // 90 秒どこにも進まない(はまった)ときは、人と同じく球を大きく回して玉を外す
+      if(st.t-curT>90&&!st.fallen){shakes++;tq.setFromAxisAngle(V(Math.sin(shakes*2.1),0.3,Math.cos(shakes*1.3)).normalize(),2.4);qT.premultiply(tq);st.bot=false;for(let k=0;k<480;k++)sim(DT);st.bot=true;botReset();curT=st.t;log.push('shake@'+st.cur);}
       if(st.t-lastT>(window.__stuck||600)){log.push('stuck@'+st.cur);break;}}
     st.bot=false;qT.copy(q);return{finished:st.finished,best:st.best,n:legs.length-1,falls:st.falls,t:+st.t.toFixed(2),cur:st.cur,log};},
   place:(leg,k=1)=>{placeAt(leg,k);st.best=Math.max(st.best,leg);},
   drop:(x,y,z)=>{st.pos.set(x,y,z);st.vel.set(0,0,0);st.fallen=true;},  // 玉を任意の場所へ(落下からの復帰の検証)
   tune:o=>{if(o.v!=null)BOTV=o.v;if(o.f!=null)BOTF=o.f;if(o.n!=null)BOTN=o.n;if(o.l!=null)BOTL=o.l;if(o.p!=null)BOTP=o.p;if(o.d!=null)BOTD=o.d;if(o.c!=null)BOTC=o.c;if(o.s!=null)BOTS=o.s;if(o.i!=null)BOTI=o.i;if(o.sf!=null)BOTSF=o.sf;if(o.vg!=null)BOTVG=o.vg;if(o.la!=null)BOTLA=o.la;return{BOTVG,BOTLA,BOTSF,BOTI,BOTS,BOTV,BOTF,BOTN,BOTL,BOTP,BOTD,BOTC};},
   rotate:(ax,ay,az,ang)=>{tq.setFromAxisAngle(V(ax,ay,az).normalize(),ang);qT.premultiply(tq);},
-  step:n=>{for(let i=0;i<n;i++)sim(DT);},
+  step:n=>{st.hold=false;for(let i=0;i<n;i++)sim(DT);},
   near:(rad=0.9)=>{pl.copy(st.pos).applyQuaternion(qi);return colliders.filter(c=>c.kind===0&&c.c.distanceTo(pl)<rad).map(c=>{const t=pl.clone().sub(c.c);return{leg:c.leg,h:c.h.map(v=>+v.toFixed(2)),q:c.a.map(a=>+t.dot(a).toFixed(3)),u:c.a[1].toArray().map(v=>+v.toFixed(2))};});},
   // 区間ごとの通過テスト: 各区間の入口に置き、ボットで k+2 区間(またはゴール)まで行けるか
   sections:(stage,limit=40)=>{__mb.load(stage);const res=[];for(let k=1;k<legs.length-1;k++){__mb.load(stage);placeAt(k,1);st.best=k;st.onCourse=true;
