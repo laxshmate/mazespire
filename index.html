@@ -855,7 +855,7 @@ function applyKeys(dt){const A=camAxes(),s=(keys.shift?4:1.6)*dt;
   if(keys.q)rotTarget(A.f,s);if(keys.e)rotTarget(A.f,-s);}
 
 /* ===== ジャイロ(スマホの傾きで球を回す)。ON にした時の持ち方を基準にし、そこからの傾きをそのまま球の傾きにする ===== */
-const gyro={on:false,base:new THREE.Quaternion(),d0:null,seen:false,gain:1.3};
+const gyro={on:false,base:new THREE.Quaternion(),d0:null,seen:false,gain:1.3},GYRO_LIM=100*D2R;
 // 端末の座標(x=画面の右・y=画面の上・z=画面から手前)で見た「下」(重力の向き)。
 // beta・gamma を角度のまま使うと、端末を立てた所(beta≒90°)で値が大きく飛ぶ(ジンバルロック)ので、向きを一度クォータニオンにしてから求める。
 // 方位(alpha)には左右されない
@@ -866,10 +866,15 @@ function devDown(b,g){const s=((screen.orientation&&screen.orientation.angle)||w
 function onOrient(e){
   if(!gyro.on||e.beta==null||e.gamma==null)return;gyro.seen=true;if(st.hold)return;
   const d=devDown(e.beta,e.gamma);if(!gyro.d0)gyro.d0=d;
-  // 端末の中で重力の向きが変わった分だけ、画面の軸のまわりに球を回す(gain 倍。回しすぎないよう 150° まで)
-  tq.setFromUnitVectors(d,gyro.d0);const w=clamp(tq.w,-1,1),a=2*Math.acos(w),sn=Math.sqrt(Math.max(0,1-w*w));
-  if(sn>1e-6){const A=camAxes();tv.copy(A.r).multiplyScalar(tq.x/sn).addScaledVector(A.u,tq.y/sn).addScaledVector(A.f,tq.z/sn).normalize();tq2.setFromAxisAngle(tv,Math.min(a*gyro.gain,150*D2R));}
-  else tq2.identity();
+  // 端末の中で重力の向きが変わった分だけ、画面の軸のまわりに球を回す(gain 倍)
+  tq.setFromUnitVectors(d,gyro.d0);const w=clamp(tq.w,-1,1);let a=2*Math.acos(w);const sn=Math.sqrt(Math.max(0,1-w*w));
+  if(sn<1e-6){if(a>1)return;qT.copy(gyro.base);st.started=true;return;}   // 真裏に一気に回った(軸が決まらない)ときは、この 1 回は使わない
+  const n=tv2.set(tq.x/sn,tq.y/sn,tq.z/sn),A=camAxes();
+  tv.copy(A.r).multiplyScalar(n.x).addScaledVector(A.u,n.y).addScaledVector(A.f,n.z).normalize();   // 回す軸を画面の軸で
+  // 基準から GYRO_LIM を超えて傾けたら、はみ出した分だけ基準を今の向きへ寄せ、その分の回転を球の基準に足す。
+  // 計算する角度がいつも GYRO_LIM 以下になるので、180° 近く(真裏)で軸が決まらなくなって球が暴れることがない。超えた先は回した分だけ回り続ける
+  if(a>GYRO_LIM){const ex=a-GYRO_LIM;gyro.d0.applyAxisAngle(n,-ex);gyro.base.premultiply(tq.setFromAxisAngle(tv,ex*gyro.gain)).normalize();a=GYRO_LIM;}
+  tq2.setFromAxisAngle(tv,a*gyro.gain);
   qT.copy(tq2).multiply(gyro.base).normalize();st.started=true;
 }
 async function setGyro(on){
@@ -1080,6 +1085,7 @@ window.__mb={
   rotate:(ax,ay,az,ang)=>{tq.setFromAxisAngle(V(ax,ay,az).normalize(),ang);qT.premultiply(tq);},
   step:n=>{st.hold=false;for(let i=0;i<n;i++)sim(DT);},
   freeze:b=>{st.hold=!!b;qT.copy(q);},   // 撮影用: 玉と球をその場で止める
+  gyro:()=>({on:gyro.on,base:gyro.base.toArray().map(v=>+v.toFixed(4)),d0:gyro.d0&&gyro.d0.toArray().map(v=>+v.toFixed(4)),qT:qT.toArray().map(v=>+v.toFixed(4)),q:q.toArray().map(v=>+v.toFixed(4))}),   // ジャイロの基準と目標の向き
   // 玉(または コース座標の点 c)の画面上の位置
   scr:c=>{render();const p=(c?V(c[0],c[1],c[2]).applyMatrix4(course.matrixWorld):ballMesh.getWorldPosition(V(0,0,0))).project(camera),r=cv.getBoundingClientRect();return{x:+(r.left+(p.x+1)/2*r.width).toFixed(1),y:+(r.top+(1-p.y)/2*r.height).toFixed(1)};},
   near:(rad=0.9)=>{pl.copy(st.pos).applyQuaternion(qi);return colliders.filter(c=>c.kind===0&&c.c.distanceTo(pl)<rad).map(c=>{const t=pl.clone().sub(c.c);return{leg:c.leg,h:c.h.map(v=>+v.toFixed(2)),q:c.a.map(a=>+t.dot(a).toFixed(3)),u:c.a[1].toArray().map(v=>+v.toFixed(2))};});},
