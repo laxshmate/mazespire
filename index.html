@@ -698,7 +698,7 @@ function placeAt(legIdx,k){
   tv.copy(f.U).applyQuaternion(q);tq.setFromUnitVectors(tv,UPW);q.premultiply(tq).normalize();qT.copy(q);qi.copy(q).invert();omega.set(0,0,0);
   st.pos.copy(f.P).addScaledVector(f.U,BR+0.01).applyQuaternion(q);st.vel.set(0,0,0);wb.set(0,0,0);st.cur=legIdx;st.fallen=false;botReset();
   // ジャイロ中は、いまの持ち方を新しい基準にする(前の基準のままだと、球が元の向きへ高速で戻って玉が飛ばされる)
-  if(gyro.on){gyro.b0=gyro.g0=null;gyro.base.copy(qT);}
+  if(gyro.on){gyro.d0=null;gyro.base.copy(qT);}
 }
 function resetRun(){
   q.identity();qT.identity();qi.identity();omega.set(0,0,0);
@@ -855,15 +855,22 @@ function applyKeys(dt){const A=camAxes(),s=(keys.shift?4:1.6)*dt;
   if(keys.q)rotTarget(A.f,s);if(keys.e)rotTarget(A.f,-s);}
 
 /* ===== ジャイロ(スマホの傾きで球を回す)。ON にした時の持ち方を基準にし、そこからの傾きをそのまま球の傾きにする ===== */
-const gyro={on:false,base:new THREE.Quaternion(),b0:null,g0:null,seen:false,gain:1.3};
+const gyro={on:false,base:new THREE.Quaternion(),d0:null,seen:false,gain:1.3};
+// 端末の座標(x=画面の右・y=画面の上・z=画面から手前)で見た「下」(重力の向き)。
+// beta・gamma を角度のまま使うと、端末を立てた所(beta≒90°)で値が大きく飛ぶ(ジンバルロック)ので、向きを一度クォータニオンにしてから求める。
+// 方位(alpha)には左右されない
+const GQ=new THREE.Quaternion(),GE=new THREE.Euler(),GQ1=new THREE.Quaternion(-Math.sqrt(0.5),0,0,Math.sqrt(0.5)),GQS=new THREE.Quaternion(),ZAX=V(0,0,1);
+function devDown(b,g){const s=((screen.orientation&&screen.orientation.angle)||window.orientation||0)*D2R;
+  GQ.setFromEuler(GE.set(b*D2R,0,-g*D2R,'YXZ')).multiply(GQ1).multiply(GQS.setFromAxisAngle(ZAX,-s));
+  return V(0,-1,0).applyQuaternion(GQ.invert());}
 function onOrient(e){
   if(!gyro.on||e.beta==null||e.gamma==null)return;gyro.seen=true;if(st.hold)return;
-  let b=e.beta,g=e.gamma;const ang=(screen.orientation&&screen.orientation.angle)||window.orientation||0;
-  if(ang===90){const t=b;b=-g;g=t;}else if(ang===-90||ang===270){const t=b;b=g;g=-t;}else if(ang===180){b=-b;g=-g;}
-  if(gyro.b0===null){gyro.b0=b;gyro.g0=g;}
-  const A=camAxes(),db=clamp(b-gyro.b0,-85,85)*D2R*gyro.gain,dg=clamp(g-gyro.g0,-85,85)*D2R*gyro.gain;
-  // 上端を奥へ倒す → 球の上側が奥へ / 右へ傾ける → 球も右回り
-  tq.setFromAxisAngle(A.r,db);tq2.setFromAxisAngle(A.f,-dg);qT.copy(tq2).multiply(tq).multiply(gyro.base).normalize();st.started=true;
+  const d=devDown(e.beta,e.gamma);if(!gyro.d0)gyro.d0=d;
+  // 端末の中で重力の向きが変わった分だけ、画面の軸のまわりに球を回す(gain 倍。回しすぎないよう 150° まで)
+  tq.setFromUnitVectors(d,gyro.d0);const w=clamp(tq.w,-1,1),a=2*Math.acos(w),sn=Math.sqrt(Math.max(0,1-w*w));
+  if(sn>1e-6){const A=camAxes();tv.copy(A.r).multiplyScalar(tq.x/sn).addScaledVector(A.u,tq.y/sn).addScaledVector(A.f,tq.z/sn).normalize();tq2.setFromAxisAngle(tv,Math.min(a*gyro.gain,150*D2R));}
+  else tq2.identity();
+  qT.copy(tq2).multiply(gyro.base).normalize();st.started=true;
 }
 async function setGyro(on){
   const btn=document.getElementById('gyro');
@@ -872,7 +879,7 @@ async function setGyro(on){
       if(!D){toast('この端末・ブラウザではジャイロが使えません');return;}
       if(typeof D.requestPermission==='function'){const r=await D.requestPermission();if(r!=='granted'){toast('傾きの使用が許可されませんでした');return;}}
     }catch(err){toast('ジャイロを開始できませんでした');return;}
-    gyro.on=true;gyro.base.copy(qT);gyro.b0=gyro.g0=null;gyro.seen=false;addEventListener('deviceorientation',onOrient);
+    gyro.on=true;gyro.base.copy(qT);gyro.d0=null;gyro.seen=false;addEventListener('deviceorientation',onOrient);
     setTimeout(()=>{if(gyro.on&&!gyro.seen){setGyro(false);toast('傾きの情報が届きません(PC・埋め込み表示では使えないことがあります)');}},2000);
   }else{gyro.on=false;removeEventListener('deviceorientation',onOrient);}
   btn.textContent='ジャイロ: '+(gyro.on?'ON':'OFF');btn.setAttribute('aria-pressed',gyro.on);
@@ -1024,7 +1031,7 @@ $('again').onclick=()=>startGame(stageIdx);
 $('next').onclick=()=>startGame(ORDER[ORDER.indexOf(stageIdx)+1]);
 // 向きを戻す: 球そのものを一瞬で最初の向きへ。玉はコースの上の同じ場所に残し、そこから重力で転がる
 $('home').onclick=()=>{if(st.finished)return;tq.copy(q).invert();st.pos.applyQuaternion(tq);st.vel.set(0,0,0);wb.set(0,0,0);
-  q.identity();qT.identity();qi.identity();omega.set(0,0,0);if(gyro.on){gyro.b0=gyro.g0=null;gyro.base.copy(qT);}};
+  q.identity();qT.identity();qi.identity();omega.set(0,0,0);if(gyro.on){gyro.d0=null;gyro.base.copy(qT);}};
 // 到達点から: その区間の床が水平になる向きへ球を一瞬で回し、入口に玉を置く
 $('resume').onclick=()=>{if(st.finished)return;placeAt(Math.max(1,st.best),1);st.t+=10;st.started=true;st.usedResume=true;toast('区間 '+Math.max(1,st.best)+' から再開(+10 秒)');};
 $('theme').onclick=()=>{const o=['auto','light','dark'];setTheme(o[(o.indexOf(themeMode)+1)%3]);try{localStorage.setItem('mazeball.theme',themeMode);}catch(e){}};
