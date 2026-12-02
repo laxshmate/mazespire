@@ -962,7 +962,7 @@ function showHowto(p){hwPage=clamp(p,0,HOWTO.length-1);const h=HOWTO[hwPage];
   $('hwbody').innerHTML='<p class="cnt">遊び方 '+(hwPage+1)+' / '+HOWTO.length+'</p><h3 id="hwt">'+h.h+'</h3>'+h.s+'<p>'+h.p+'</p>';
   $('hwdots').innerHTML=HOWTO.map((_,i)=>'<i class="'+(i===hwPage?'on':'')+'"></i>').join('');
   $('hwprev').disabled=hwPage===0;const last=hwPage===HOWTO.length-1;
-  $('hwnext').textContent=last?(save.tutDone?'メニューへ':'チュートリアルを遊ぶ'):'次へ';$('hwskip').hidden=last;}
+  $('hwnext').textContent=last?(save.tutDone?'メニューへ':'チュートリアルを遊ぶ'):'次へ';$('hwskip').hidden=last&&save.tutDone;}   // 最後のページでも「閉じる」でメニューへ(右が「メニューへ」のときは重なるので隠す)
 function openHowto(){paused=true;$('menu').hidden=true;$('result').hidden=true;$('howto').hidden=false;save.howto=true;saveSave();showHowto(0);}
 function closeHowto(){$('howto').hidden=true;openMenu();}
 $('mhow').onclick=openHowto;$('hwprev').onclick=()=>showHowto(hwPage-1);$('hwskip').onclick=closeHowto;
