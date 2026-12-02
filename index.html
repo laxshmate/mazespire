@@ -697,6 +697,8 @@ function placeAt(legIdx,k){
   // その区間の路面が水平になる向き(今の向きから最小の回転)にする
   tv.copy(f.U).applyQuaternion(q);tq.setFromUnitVectors(tv,UPW);q.premultiply(tq).normalize();qT.copy(q);qi.copy(q).invert();omega.set(0,0,0);
   st.pos.copy(f.P).addScaledVector(f.U,BR+0.01).applyQuaternion(q);st.vel.set(0,0,0);wb.set(0,0,0);st.cur=legIdx;st.fallen=false;botReset();
+  // ジャイロ中は、いまの持ち方を新しい基準にする(前の基準のままだと、球が元の向きへ高速で戻って玉が飛ばされる)
+  if(gyro.on){gyro.b0=gyro.g0=null;gyro.base.copy(qT);}
 }
 function resetRun(){
   q.identity();qT.identity();qi.identity();omega.set(0,0,0);
