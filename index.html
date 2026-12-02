@@ -383,14 +383,35 @@ const meridianF=(sx,deg)=>u=>{const a=u*deg*D2R,k=Math.min(1,a/0.55),rad=R-(R-RI
 // 外殻の渦巻: 赤道(sx 側)から外殻の内側を回りながら天頂へ近づく。回るほど輪が小さくなる(天頂からの角度 90°→aEnd°)
 const shellSpiralF=(sx,turns,aEnd,a0=90)=>u=>{const al=(a0-(a0-aEnd)*u)*D2R,ph=(sx>0?0:Math.PI)+sx*2*Math.PI*turns*u*u,
   d=V(Math.sin(al)*Math.cos(ph),Math.cos(al),Math.sin(al)*Math.sin(ph));return{P:d.clone().multiplyScalar(RIM),U:d.clone().negate()};};
-// 外殻のステージ: 底から壁をのぼり、外殻の渦巻を天頂のゴールまで(どの区間も外殻沿い。落ちた玉は道の下をくぐって底へ戻れる)
-function shellStage(c){return()=>{
-  const t=T0(c.w,c.rail,c.sx);
-  t.leg('port',{w:1.4,rail:0}).go(0.66);
-  paramPath(t,meridianF(c.sx,90),c.merPal,{w:c.rimW,rail:c.rimRail,thin:true});
-  paramPath(t,shellSpiralF(c.sx,c.turns,c.aEnd),c.pal,{w:c.w,rail:c.rail,thin:true});
-  t.leg('goal',{w:1.4,rail:0.35,thin:true}).go(1.4);
-  return t;};}
+// 外殻の下の渦巻: 天頂からの角度 a1(下側)から a2 まで、外殻の内側を turns 周する。始めと終わりは子午線の向き(上下)で、
+// 終わりは出発と同じ経度(sx 側)。turns は整数にする
+const lowVortexF=(sx,turns,a1,a2)=>u=>{const al=(a1-(a1-a2)*u)*D2R,ph=(sx>0?0:Math.PI)+sx*2*Math.PI*turns*(1-Math.cos(Math.PI*u))/2,
+  d=V(Math.sin(al)*Math.cos(ph),Math.cos(al),Math.sin(al)*Math.sin(ph));return{P:d.clone().multiplyScalar(RIM),U:d.clone().negate()};};
+// 外殻と中央の橋のつなぎ: 橋(高さ 0)の端から半径 1 で BRG_A 度曲がると、外殻の天頂から 180-BRG_A 度(上側)/ BRG_A 度(下側)の所に着き、
+// 床の向きが外殻の内向きにぴったり合う。橋の端は x=±BRG_X
+const BRG_A=180-Math.acos(1/(RIM-1))/D2R,BRG_X=(RIM-1)*Math.sin((180-BRG_A)*D2R);
+// いまの位置から内側の格子点へつなぎ、その先を格子の迷路にしてゴールまで作る(それまでの区間のそばの格子点は使わない)
+function latticeFrom(t,c){
+  const ax=v=>[V(1,0,0),V(-1,0,0),V(0,1,0),V(0,-1,0),V(0,0,1),V(0,0,-1)].reduce((b,x)=>x.dot(v)>b.dot(v)?x:b);
+  const F0=ax(t.F);
+  const pts=[];t.legs.forEach(l=>l.fr.forEach(f=>pts.push(f.P)));
+  const grid=[];for(let x=-6;x<=6;x+=2)for(let y=-7;y<=7;y+=2)for(let z=-6;z<=6;z+=2){const n=V(x,y,z);if(n.length()<=LIM)grid.push(n);}
+  const free=grid.filter(n=>!pts.some(p=>p.distanceTo(n)<2.0));
+  // 入口の格子点: 前へ 3〜6 進む間に横へのずれが小さい所(つなぎの道がなだらかになる)
+  let c0=null,best=1e9;free.forEach(n=>{const d=n.clone().sub(F0).sub(t.P),fw=d.dot(F0);if(fw<3||fw>6)return;const lat=d.clone().addScaledVector(F0,-fw).length(),cost=lat/fw+0.05*fw;if(cost<best){best=cost;c0=n;}});
+  const P1=c0.clone().sub(F0),m=P1.distanceTo(t.P),f=herm(t.P.clone(),t.F.clone().multiplyScalar(m),P1,F0.clone().multiplyScalar(m));
+  // 迷路の床の向き: つなぎの道で路面の上を運んだ先にいちばん近い軸。残りの角度は、つなぎの道で少しずつねじって合わせる
+  const U=t.U.clone(),Fp=t.F.clone(),rq=new THREE.Quaternion();
+  for(let i=1;i<=240;i++){const s=i/240,F=f(Math.min(1,s+0.5/240)).sub(f(Math.max(0,s-0.5/240))).normalize();rq.setFromUnitVectors(Fp,F);U.applyQuaternion(rq);U.addScaledVector(F,-U.dot(F)).normalize();Fp.copy(F);}
+  U.addScaledVector(F0,-U.dot(F0)).normalize();const U0=ax(U);
+  const tw=Math.atan2(V(0,0,0).crossVectors(U,U0).dot(F0),U.dot(U0))/D2R;
+  t.curve('groove',f,F0,U0,CONN,s=>tw*s*s*(3-2*s));
+  t.cur.fr.forEach(f=>pts.push(f.P));
+  const near=grid.filter(n=>!n.equals(c0)&&pts.some(p=>p.distanceTo(n)<2.0)).map(vk);
+  const mv=walkTop(c.seed,c.n,c.wt,c.lim,{c0,F0,U0,reserve:near});
+  buildLattice(t,mv.mv,c.pal,Object.assign({},c,{seed:mv.seed}));
+  t.walkN=mv.mv.length;return t;
+}
 // 区間の種類: groove=低い溝 / open=壁なしの橋 / beam=細い梁 / rope=綱渡り / twin=2 本レール / ladder=はしご /
 //            rings=輪くぐり / wave=波打つ溝 / holes=穴あき板 / tunnel=トンネル / zig(オプション)=左右にくねる /
 //            corner=曲がり角 / bend=壁へ立ち上がる(壁が床になる) / rim=外殻に沿う道 / goal=ゴールの受け皿 /
@@ -437,12 +458,24 @@ const STAGES=[
    ],720,-5.0,2.2);
    t.leg('goal',{w:1.4,rail:0.35}).go(1.4);
    return t;}},
- {name:'外殻の渦巻',lv:4,note:'外殻をのぼり、外殻の内側を回る渦巻で天頂へ',build:shellStage({sx:1,w:1.0,rail:0.28,rimW:1.1,rimRail:0.3,turns:3.5,aEnd:15,
-   merPal:[['rim'],['rim'],['rim']],
-   pal:[['rim'],['rings',{rho:0.6,gap:1.2}],['rim',{zig:0.3}],['wave',{amp:0.1,lam:2.0}],['twin'],['rim'],['ladder'],['rings',{rho:0.6,gap:1.2}],
-        ['rim',{zig:0.3}],['twin'],['wave',{amp:0.1,lam:2.0}],['rim'],['ladder'],['rim'],['rings',{rho:0.6,gap:1.2}],['rim',{zig:0.3}],
-        ['twin'],['rim'],['wave',{amp:0.1,lam:2.0}],['rim'],['ladder'],['rim']]})},
- {name:'すべての仕掛け',lv:5,note:'らせん・宙返り・縦穴・2 連宙返り・壁を上る・外殻の渦巻をひと続きに',build(){
+ // 外殻の渦巻: 下の渦巻 → 中心を横切るねじれ橋 → 上の渦巻。外殻沿いの道は床が薄く、落ちた玉は道の下をくぐって底へ戻れる
+ {name:'外殻の渦巻',lv:4,note:'下の渦巻・中央のねじれ橋・上の渦巻で天頂へ',build(){
+   const t=T0(1.0,0.28),SH={w:1.0,rail:0.28,thin:true},B={w:1.0,rail:0.3};
+   t.leg('port',{w:1.4,rail:0}).go(0.66);
+   paramPath(t,meridianF(1,35),[['rim'],['rim']],{w:1.1,rail:0.3,thin:true});
+   paramPath(t,lowVortexF(1,2,145,BRG_A),[['rim'],['rings',{rho:0.6,gap:1.2}],['rim',{zig:0.3}],['twin'],['wave',{amp:0.1,lam:2.0}],['rim'],
+     ['tunnel'],['rim',{zig:0.3}],['rings',{rho:0.6,gap:1.2}],['twin'],['rim'],['wave',{amp:0.1,lam:2.0}],['rim']],SH);
+   // 外殻から内へ折れて橋へ(床は下向き)。中央で 180° ねじれて上向きになり、反対側の壁を上る
+   t.leg('bend',{w:1.0,rail:0.3,thin:true}).go(BRG_A*D2R,{pitch:BRG_A});
+   // 90° のねじれを 2 つ(間に輪くぐり)で、下向きの床を上向きにする
+   const tw90=()=>{const P0=t.P.clone(),F=t.F.clone(),U1=t.U.clone().applyAxisAngle(F,Math.PI/2);t.curve('twist',s=>P0.clone().addScaledVector(F,4.0*s),F,U1,{w:1.0,rail:0.38},s=>90*s*s*(3-2*s));};
+   t.leg('groove',B).go(1.0);tw90();t.leg('rings',Object.assign({rho:0.6,gap:1.2},B)).go(2.4);tw90();t.leg('groove',B).go(2*BRG_X-1.0-4.0-2.4-4.0);
+   t.leg('bend',{w:1.0,rail:0.3,thin:true}).go(BRG_A*D2R,{pitch:BRG_A});
+   paramPath(t,shellSpiralF(-1,3,15,180-BRG_A),[['rim'],['rings',{rho:0.6,gap:1.2}],['rim',{zig:0.3}],['wave',{amp:0.1,lam:2.0}],['twin'],['rim'],['ladder'],['rings',{rho:0.6,gap:1.2}],
+     ['rim',{zig:0.3}],['twin'],['wave',{amp:0.1,lam:2.0}],['rim'],['ladder'],['rim'],['rings',{rho:0.6,gap:1.2}],['rim'],['rim'],['rim']],SH);   // 天頂の近くは輪が小さいので、広い道だけにする
+   t.leg('goal',{w:1.4,rail:0.35,thin:true}).go(1.4);
+   return t;}},
+ {name:'すべての仕掛け',lv:5,note:'らせん・宙返り・縦穴・2 連宙返り・壁を上る・外殻の渦巻から、上の格子迷路(ねじれ・急な坂)へ',build(){
    const t=T0(0.85,0.14);rampSpiral(t,0.18);
    const L={w:0.85,rail:0.2};
    orbit(t,0,0,1).seq([
@@ -454,10 +487,12 @@ const STAGES=[
    // 外へ向かう床が壁に突き当たり、110° 曲がって壁を上る(壁が床になる)→ 天頂から 70° の所 (8.22,2.99,0) から外殻の渦巻へ
    t.to('groove',V(3.8,1.65,0),V(1,0,0),CONN);t.leg('holes',{w:1.4,rail:0.2}).go(7.28-3.8);
    t.leg('bend',{w:1.0,rail:0.3}).go(1.0*110*D2R,{pitch:110});
-   paramPath(t,shellSpiralF(1,2.6,15,70),[['rim'],['twin'],['rings',{rho:0.5,gap:1.0}],['rim',{zig:0.25}],['ladder',{rail:0.1}],['wave',{amp:0.12,lam:2.0}],['twin'],['rim',{w:0.7,rail:0.1}],
-     ['rings',{rho:0.5,gap:1.0}],['rim'],['twin'],['rim',{w:0.7,rail:0.1}],['ladder',{rail:0.1}],['rim'],['rim',{zig:0.25}],['rim']],{w:0.9,rail:0.18,thin:true});
-   t.leg('goal',{w:1.4,rail:0.35,thin:true}).go(1.4);
-   return t;}},
+   paramPath(t,shellSpiralF(1,1.5,35,70),[['rim'],['twin'],['rings',{rho:0.5,gap:1.0}],['rim',{zig:0.25}],['ladder',{rail:0.1}],['wave',{amp:0.12,lam:2.0}],['twin'],['rim',{w:0.7,rail:0.1}],
+     ['rings',{rho:0.5,gap:1.0}],['rim']],{w:0.9,rail:0.18,thin:true});
+   // 外殻から内へ: 上の空き(球の内側)を格子の迷路にして、そこでゴール
+   return latticeFrom(t,{seed:53,n:26,wt:{S:1.0,T:0.5,P:0.5,D:0.4,A:0.6,W:0.9,Z:0.5},lim:{P:5,D:2,A:3,W:3,Z:3},
+     pal:[['groove'],['holes',{w:1.5,rail:0.18}],['rings',{rho:0.5,gap:1.0}],['tunnel'],['wave',{amp:0.1,lam:2.0}],['ladder',{rail:0.12}],['groove',{zig:0.35}]],
+     base:{w:0.9,rail:0.2},turn:{w:1.0,rail:0.26},bend:{w:1.0,rail:0.3},slope:{rail:0.28},twist:{w:1.0,rail:0.36},lane:{rail:0.26}});}},
  // チュートリアル: 短い格子の道(壁が床になるのは最初の坂の先の 1 回だけ。あとは曲がり角と波)
  {name:'チュートリアル',lv:0,tut:true,note:'短いコースで操作を覚える',build:makeStage({seed:6,n:12,wt:{S:2,T:0.7,P:0,D:0},lim:{P:0,D:0},
    base:{w:1.3,rail:0.4},turn:{w:1.3,rail:0.42},bend:{w:1.3,rail:0.45},rampRail:0.45,
