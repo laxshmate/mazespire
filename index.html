@@ -247,6 +247,14 @@ class Turtle{
     this.F.copy(F1);return this;}
   // 何も作らずに移動(落とし穴・段落ち用)
   jump(f,u,r=0){const Rv=V(0,0,0).crossVectors(this.F,this.U);this.P.addScaledVector(this.F,f).addScaledVector(this.U,u).addScaledVector(Rv,r);return this;}
+  // 媒介変数の道 Pf(s)(s=0..1)。路面の上は曲がりに合わせて運び(平行移動)、roll(s) 度だけ進む向きのまわりにねじる。終わりの向きは F1・U1 にそろえる
+  curve(type,Pf,F1,U1,o={},roll=null){
+    this.leg(type,o);const N=240,U=this.U.clone(),Fp=this.F.clone(),Pp=this.P.clone(),rq=new THREE.Quaternion(),ds=0.16;let acc=0;   // 細かく刻む(急な坂の継ぎ目に角ができたり、ねじれの壁がぎざぎざになったりしないよう)
+    for(let i=1;i<=N;i++){const s=i/N,P=Pf(s),F=Pf(Math.min(1,s+0.5/N)).sub(Pf(Math.max(0,s-0.5/N))).normalize();
+      rq.setFromUnitVectors(Fp,F);U.applyQuaternion(rq);U.addScaledVector(F,-U.dot(F)).normalize();Fp.copy(F);
+      acc+=P.distanceTo(Pp);Pp.copy(P);
+      if(acc>=ds-1e-6||i===N){acc=0;this.P.copy(P);this.F.copy(F);this.U.copy(U);if(roll)this.U.applyAxisAngle(F,roll(s)*D2R);this.cur.fr.push(this.fr());}}
+    this.F.copy(F1);this.U.copy(U1);const f=this.cur.fr[this.cur.fr.length-1];f.F.copy(F1);f.U.copy(U1);return this;}
 }
 /* ===== ステージ =====
    コースは球の中の格子(間隔 2)を通る 1 本道。各格子点で「まっすぐ / 左右に曲がる / 壁へ立ち上がる / 縦穴を落ちる」のどれか。
@@ -258,12 +266,23 @@ const LIM=6.8;              // 格子点は球の中心からこの距離まで
 // 再現できる乱数
 function rng(seed){let a=seed>>>0;return()=>{a=(a+0x6D2B79F5)>>>0;let t=a;t=Math.imul(t^t>>>15,t|1);t^=t+Math.imul(t^t>>>7,t|61);return((t^t>>>14)>>>0)/4294967296;};}
 const vk=v=>v.x+','+v.y+','+v.z;
+// エルミート曲線(P0 から向き T0 で出て、P1 へ向き T1 で着く)。s=0..1 で新しい点を返す
+const herm=(P0,T0,P1,T1)=>s=>{const s2=s*s,s3=s2*s;return P0.clone().multiplyScalar(2*s3-3*s2+1).addScaledVector(T0,s3-2*s2+s).addScaledVector(P1,-2*s3+3*s2).addScaledVector(T1,s3-s2);};
+// 斜めの区間(坂・S 字・ねじれ)の中心線。タートルは格子点の 1 手前(c-F)にいて、nc-nF まで進む
+const slantF=(P0,F,d,nF)=>{const m=d.length()*0.6;return herm(P0,F.clone().multiplyScalar(m),P0.clone().add(d),nF.clone().multiplyScalar(m));};
 // 格子の上の自己交差しない道を探す。moves: S=まっすぐ / L,R=左右 / P=壁へ立ち上がる / D=縦穴を落ちる
+//   90° 以外: B=ゆるい上り坂 / V=ゆるい下り坂 / A=急な上り坂 / Z=S 字(斜めに隣の列へ)/ W=ねじれ(床が 90° ねじれる)。wt と lim に書いたステージだけで使う
 function latticeWalk(seed,n,wt,lim,o={}){   // o: c0,F0,U0(始点)・ok(使える格子点)・reserve(予約済み)
   const rnd=rng(seed),seen=new Set(),out=[];
   const c0=o.c0||V(2,-5,0),F0=o.F0||V(0,1,0),U0=o.U0||V(-1,0,0),ok=o.ok||(()=>true);
   seen.add(vk(c0));(o.reserve||['2,-7,0']).forEach(k=>seen.add(k));
-  const cnt={P:0,D:0};let tries=0;
+  const cnt={P:0,D:0,B:0,V:0,A:0,Z:0,W:0};let tries=0;
+  // 斜めの区間が近くを通る格子点(ほかの道が来ると近すぎる)。球からはみ出すなら null
+  const slantRes=(c,F,nc,nF)=>{const S0=c.clone().sub(F),d=nc.clone().sub(nF).sub(S0),f=slantF(S0,F,d,nF),res=new Set(),b=V(0,0,0);
+    for(let i=0;i<=24;i++){const p=f(i/24);if(p.length()>LIM+0.5)return null;
+      for(const ax of['x','y','z'])b[ax]=c0[ax]+2*Math.floor((p[ax]-c0[ax])/2);
+      for(let k=0;k<8;k++){const g=V(b.x+(k&1?2:0),b.y+(k&2?2:0),b.z+(k&4?2:0));if(g.distanceTo(p)<1.5)res.add(vk(g));}}
+    res.delete(vk(c));res.delete(vk(nc));res.delete(vk(c.clone().addScaledVector(F,-2)));return{res:[...res],d};};   // c-2F は来た道(始まりがそばを通るのは当然)
   function opts(c,F,U,last){
     const L=V(0,0,0).crossVectors(U,F);const o=[];
     const add=(m,nc,nF,nU,w)=>{if(nc.length()>LIM||seen.has(vk(nc))||!ok(nc))return;o.push({m,nc,nF,nU,w:w*(0.5+rnd())});};
@@ -272,15 +291,22 @@ function latticeWalk(seed,n,wt,lim,o={}){   // o: c0,F0,U0(始点)・ok(使え�
     if(last!=='P'&&cnt.P<lim.P)add('P',c.clone().addScaledVector(U,2),U,F.clone().negate(),wt.P);
     // 縦穴: 1 つ手前の格子点の真下に受けの道を置き、そこから下の段の格子点へ進む
     if(last==='S'&&cnt.D<lim.D){const nc=c.clone().addScaledVector(U,-2),pb=nc.clone().addScaledVector(F,-2);if(!seen.has(vk(pb))&&pb.length()<=LIM&&ok(pb))add('D',nc,F,U,wt.D);}
+    // 90° 以外の区間(続けて同じものは出さない)
+    const sl=(m,nc,nU)=>{if(!wt[m]||cnt[m]>=(lim[m]||0)||last===m||nc.length()>LIM||seen.has(vk(nc))||!ok(nc))return;
+      const r=slantRes(c,F,nc,F);if(!r||r.res.some(k=>seen.has(k)))return;o.push({m,nc,nF:F,nU,res:r.res,d:r.d,w:wt[m]*(0.5+rnd())});};
+    const C=k=>c.clone().addScaledVector(F,k);
+    sl('B',C(4).addScaledVector(U,2),U);sl('V',C(4).addScaledVector(U,-2),U);sl('A',C(2).addScaledVector(U,2),U);
+    sl('Z',C(4).addScaledVector(L,2),U);sl('Z',C(4).addScaledVector(L,-2),U);
+    sl('W',C(4),L);sl('W',C(4),L.clone().negate());
     return o.sort((a,b)=>b.w-a.w);
   }
   function dfs(c,F,U,last){
     if(out.length>=n)return true;if(++tries>20000)return false;
     for(const o of opts(c,F,U,last)){
-      const pb=o.m==='D'?vk(o.nc.clone().addScaledVector(o.nF,-2)):null;
-      seen.add(vk(o.nc));if(pb)seen.add(pb);out.push(o);if(o.m==='P'||o.m==='D')cnt[o.m]++;
+      const pb=o.m==='D'?vk(o.nc.clone().addScaledVector(o.nF,-2)):null,cm=!/[SLR]/.test(o.m);
+      seen.add(vk(o.nc));if(pb)seen.add(pb);if(o.res)o.res.forEach(k=>seen.add(k));out.push(o);if(cm)cnt[o.m]++;
       if(dfs(o.nc,o.nF,o.nU,o.m))return true;
-      seen.delete(vk(o.nc));if(pb)seen.delete(pb);out.pop();if(o.m==='P'||o.m==='D')cnt[o.m]--;
+      seen.delete(vk(o.nc));if(pb)seen.delete(pb);if(o.res)o.res.forEach(k=>seen.delete(k));out.pop();if(cm)cnt[o.m]--;
     }
     return false;
   }
@@ -298,6 +324,10 @@ function buildLattice(t,moves,pal,opt){
     else if(mv.m==='P')t.leg('bend',opt.bend).go(Math.PI/2,{pitch:90});
     // 縦穴: 道が途中で切れ、真下 2 の受けの道へ落ちる(受けは広め)
     else if(mv.m==='D'){t.leg('groove',opt.base).go(0.5);t.jump(-1.5,-2);t.leg('drop',Object.assign({},opt.base,{w:1.6,rail:Math.max(0.25,opt.base.rail||0)})).go(1.0);}
+    // 90° 以外: 坂・S 字・ねじれ(ねじれは床をなめらかに 90° 回す)
+    else if(mv.d){const ty={B:'slope',V:'slope',A:'slope',Z:'lane',W:'twist'}[mv.m];let roll=null;
+      if(mv.m==='W'){const sg=t.U.clone().applyAxisAngle(t.F,Math.PI/2).dot(mv.nU)>0?90:-90;roll=s=>sg*s*s*(3-2*s);}
+      t.curve(ty,slantF(t.P.clone(),t.F,mv.d,mv.nF),mv.nF,mv.nU,Object.assign({},opt.base,opt[ty]||{}),roll);}
   });
   flush();
   t.leg('goal',{w:1.4,rail:0.35}).go(1.4);
@@ -370,13 +400,15 @@ function shellStage(c){return()=>{
   return t;};}
 // 区間の種類: groove=低い溝 / open=壁なしの橋 / beam=細い梁 / rope=綱渡り / twin=2 本レール / ladder=はしご /
 //            rings=輪くぐり / wave=波打つ溝 / holes=穴あき板 / tunnel=トンネル / zig(オプション)=左右にくねる /
-//            corner=曲がり角 / bend=壁へ立ち上がる(壁が床になる) / rim=外殻に沿う道 / goal=ゴールの受け皿
+//            corner=曲がり角 / bend=壁へ立ち上がる(壁が床になる) / rim=外殻に沿う道 / goal=ゴールの受け皿 /
+//            slope=坂(ゆるい・急な・下り) / lane=S 字 / twist=ねじれ
+// hue: 区間の色合い [始まりの色相, 幅](省略は全色)
 const STAGES=[
- {name:'はじめての迷路',lv:1,note:'広い溝・高めの壁・壁を上る 4 回',build:makeStage({seed:11,n:50,wt:{S:1.6,T:0.5,P:0.3,D:0.3},lim:{P:5,D:2},
-   base:{w:1.15,rail:0.3},turn:{w:1.2,rail:0.35},bend:{w:1.2,rail:0.4},rampRail:0.4,
+ {name:'はじめての迷路',lv:1,hue:[0.97,0.2],note:'ゆるい坂の上り下り・S 字・壁を上る所は少し',build:makeStage({seed:11,n:44,wt:{S:0.9,T:0.45,P:0.25,D:0.25,B:1.5,V:1.5,Z:1.4},lim:{P:4,D:2,B:5,V:5,Z:5},
+   base:{w:1.15,rail:0.3},turn:{w:1.2,rail:0.35},bend:{w:1.2,rail:0.4},rampRail:0.4,slope:{rail:0.36},lane:{rail:0.36},
    pal:[['groove'],['wave',{amp:0.1,lam:2.0}],['rings',{rho:0.66,gap:1.3}],['tunnel'],['groove',{zig:0.3}],['holes',{w:1.8,rail:0.3}],['groove'],['ladder'],['groove']]})},
- {name:'格子の迷路',lv:2,note:'壁を上る 9 回・縦穴・穴あき板',build:makeStage({seed:23,n:58,wt:{S:1.5,T:0.5,P:0.6,D:0.4},lim:{P:10,D:3},
-   base:{w:0.95,rail:0.22},turn:{w:1.0,rail:0.28},bend:{w:1.0,rail:0.32},rampRail:0.32,
+ {name:'格子の迷路',lv:2,hue:[0.5,0.28],note:'ねじれ・急な坂・壁を上る・縦穴',build:makeStage({seed:23,n:50,wt:{S:1.0,T:0.5,P:0.5,D:0.35,A:0.9,W:1.4,B:0.3},lim:{P:7,D:3,A:4,W:4,B:3},
+   base:{w:0.95,rail:0.22},turn:{w:1.0,rail:0.28},bend:{w:1.0,rail:0.32},rampRail:0.32,slope:{rail:0.3},twist:{w:1.0,rail:0.38},
    pal:[['groove'],['twin'],['holes',{w:1.6,rail:0.2}],['rings',{rho:0.55,gap:1.1}],['wave',{amp:0.1,lam:2.0}],['ladder'],['tunnel'],
         ['groove',{zig:0.35}],['open',{w:0.8,rail:0.06}],['beam',{w:0.6,rail:0}],['twin'],['groove']]})},
  {name:'らせんと格子',lv:3,note:'らせん 2 周(宙返り 2 つ)から、上の格子迷路(壁を上る・縦穴・綱渡り)へ',build(){
@@ -525,7 +557,8 @@ function segBasis(A,B){
 function legColor(i,n,type){
   if(type==='goal')return new THREE.Color(0x2fb36d);
   if(type==='port')return new THREE.Color(0x2fb36d);
-  return new THREE.Color().setHSL((i*0.137+0.58)%1,0.55,0.56);
+  const hz=(S&&S.hue)||[0.58,1];   // ステージごとの色合い [始まりの色相, 幅]
+  return new THREE.Color().setHSL((hz[0]+(i*0.137%1)*hz[1])%1,0.55,0.56);
 }
 function buildLeg(leg,li){
   let fr=leg.fr;const w=leg.w,rh=leg.rail||0,col=legColor(li,legs.length,leg.type),dark=col.clone().multiplyScalar(0.72);
@@ -622,7 +655,7 @@ function buildStage(i){
     const sp=numberSprite(label,leg.type==='goal'||li===0?'#1f9d5c':'#'+legColor(li,0,leg.type).clone().multiplyScalar(0.7).getHexString());
     sp.position.copy(f.P).addScaledVector(f.U,0.75);content.add(sp);
     leg.bfr.forEach((p,k)=>{if(path.length)cum+=p.P.distanceTo(path[path.length-1].P);
-      path.push({P:p.P,U:p.U,leg:li,cum,narrow:/twin|beam|open|rings|loop|rope|holes|bend/.test(leg.type),gim:/loop|bend|rim/.test(leg.type)||leg.w<0.7});});
+      path.push({P:p.P,U:p.U,leg:li,cum,narrow:/twin|beam|open|rings|loop|rope|holes|bend|twist/.test(leg.type),gim:/loop|bend|rim/.test(leg.type)||leg.w<0.7});});
   });
   resetRun();
 }
@@ -723,7 +756,7 @@ function sim(dt){
 
 /* ===== ボット(検証用)。人がやるのと同じく「今いる路面を水平に保ち、進む向きへ少し傾ける」だけで球を回す =====
    前後: 速すぎれば逆へ傾けて減速 / 左右: 中心線からのずれを PD で戻す。経路は各区間の中心線(コース座標)。 */
-let bi=0,biHi=0,botGim=false,BOTVG=3.0,BOTLA=0.4,BOTV=1.6,BOTF=0.9,BOTN=0.55,BOTL=0.12,BOTP=2.0,BOTD=2.0,BOTC=0.3,BOTS=0.35,BOTI=0.8,bIF=0,botDbg=null;
+let bi=0,biHi=0,botGim=false,BOTLS=1.2,BOTLT=0.6,BOTVG=3.0,BOTLA=0.4,BOTV=1.6,BOTF=0.9,BOTN=0.55,BOTL=0.12,BOTP=2.0,BOTD=2.0,BOTC=0.3,BOTS=0.35,BOTI=0.8,bIF=0,botDbg=null;
 function botReset(){biHi=0;bIF=0;bv.set(0,0,0);bvf.set(0,0,0);pl.copy(st.pos).applyQuaternion(qi);let b=1e9;for(let i=0;i<path.length;i++){const d=path[i].P.distanceTo(pl);if(d<b){b=d;bi=i;}}}
 const bU=V(0,0,0),bF=V(0,0,0),bR=V(0,0,0),bv=V(0,0,0),bvf=V(0,0,0),ba=V(0,0,0);let BOTSF=0.15;
 function botControl(dt){
@@ -743,7 +776,10 @@ function botControl(dt){
   const n=path.length,p=path[bi],k2=Math.min(n-1,bi+1),k1=k2-1;
   bU.copy(path[biHi].U);
   // 立体ギミックでは少し先の路面の向きを先取りして球を回す(人が先回りして回すのと同じ)
-  const ph=path[biHi];botGim=p.gim||ph.gim;if(botGim&&BOTLA>0){let j=biHi;while(j<n-1&&path[j].cum-ph.cum<BOTLA)j++;bU.add(path[j].U).normalize();}bF.copy(path[k2].P).sub(path[k1].P);if(bF.lengthSq()<1e-8)bF.copy(path[Math.min(n-1,bi+2)].P).sub(p.P);
+  const ph=path[biHi];botGim=p.gim||ph.gim;
+  // 坂の手前では、もっと先(BOTLS)の路面まで見て早めに傾ける。ねじれは少し先を見る(どちらも回す速さはふつうのまま)
+  let la=botGim?BOTLA:0;{let j=biHi;while(j<n-1&&path[j].cum-ph.cum<BOTLS){const ty=legs[path[j].leg].type;if(ty==='slope'){la=BOTLS;break;}if(ty==='twist')la=Math.max(la,BOTLT);j++;}}
+  if(la>0){let j=biHi;while(j<n-1&&path[j].cum-ph.cum<la)j++;bU.add(path[j].U).normalize();}bF.copy(path[k2].P).sub(path[k1].P);if(bF.lengthSq()<1e-8)bF.copy(path[Math.min(n-1,bi+2)].P).sub(p.P);
   if(bF.length()>0.8&&k1>0)bF.copy(path[k1].P).sub(path[k1-1].P);   // 縦穴などの飛び: 手前の向きのまま進んで落ちる
   bF.addScaledVector(bU,-bF.dot(bU)).normalize();bR.crossVectors(bF,bU);
   // 中心線からの横ずれ(最寄りの線分へ射影)
