@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8">
+<style>
+html,body{margin:0}
+.c{position:relative;width:630px;height:500px;overflow:hidden;
+  background:radial-gradient(circle at 70% 52%,#2a3a66 0,#151d33 42%,#0b0f1a 78%);
+  font-family:"Segoe UI","Yu Gothic UI","Meiryo",sans-serif;color:#f2f5fb}
+.stars{position:absolute;inset:0;background-image:
+  radial-gradient(1.2px 1.2px at 8% 70%,#fff8,transparent),radial-gradient(1px 1px at 20% 88%,#fff6,transparent),
+  radial-gradient(1.4px 1.4px at 14% 58%,#fff7,transparent),radial-gradient(1px 1px at 4% 92%,#fff5,transparent),
+  radial-gradient(1.2px 1.2px at 30% 96%,#fff6,transparent),radial-gradient(1px 1px at 52% 4%,#fff5,transparent),
+  radial-gradient(1.3px 1.3px at 96% 8%,#fff6,transparent),radial-gradient(1px 1px at 92% 94%,#fff5,transparent)}
+.sphere{position:absolute;width:430px;left:188px;top:44px;
+  filter:drop-shadow(0 0 28px rgba(120,160,255,.35))}
+.rim{position:absolute;left:190px;top:46px;width:426px;height:426px;border-radius:50%;
+  box-shadow:inset 0 0 0 1px rgba(170,200,255,.28),0 0 60px rgba(90,130,255,.25)}
+.title{position:absolute;left:30px;top:30px}
+h1{margin:0;font-size:52px;line-height:1;font-weight:800;letter-spacing:-.5px;
+  background:linear-gradient(180deg,#ffffff 30%,#9fc0ff);-webkit-background-clip:text;background-clip:text;color:transparent;
+  filter:drop-shadow(0 3px 10px rgba(0,0,0,.7))}
+.tag{margin-top:12px;font-size:19px;font-weight:700;text-shadow:0 2px 8px #000c}
+.en{margin-top:4px;font-size:13px;color:#b9c6de;text-shadow:0 2px 6px #000c}
+.chips{position:absolute;left:30px;bottom:28px;display:flex;flex-direction:column;gap:7px;align-items:flex-start}
+.chip{font-size:13px;font-weight:700;padding:5px 11px;border-radius:999px;background:rgba(14,19,27,.72);
+  border:1px solid rgba(160,185,235,.35);backdrop-filter:blur(2px)}
+.chip b{color:#ff7a45}
+</style></head><body>
+<div class="c" id="cover">
+  <div class="stars"></div>
+  <div class="rim"></div>
+  <img class="sphere" src="sphere.png" alt="">
+  <div class="title">
+    <h1>MazeSpire</h1>
+    <div class="tag">球ごと回す、立体迷路。</div>
+    <div class="en">Spin the sphere.<br>Walls become floors.</div>
+  </div>
+  <div class="chips">
+    <div class="chip"><b>6</b> stages + tutorial</div>
+    <div class="chip"><b>13</b> ball skins</div>
+    <div class="chip">Play in browser</div>
+  </div>
+</div>
+</body></html>
