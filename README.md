@@ -76,6 +76,15 @@
 ## 動かし方
 公開版は https://laxshmate.github.io/mazespire/ です(main ブランチの一番上を GitHub Pages で配信)。手元では `index.html` をブラウザで開くだけです(インターネット接続が必要: three.js を cdnjs から読み込みます)。ローカルサーバー経由なら `python -m http.server` などで配信してください。
 
+## ストア用の画像(itch.io のカバー)
+`docs/store/cover_630x500.png`(itch.io の推奨サイズ)と、その 2 倍の `docs/store/cover_1260x1000.png` です。球は Lv5「宇宙の始まり」を実際に描画したものです。
+
+![itch.io のカバー画像。暗い背景に、色とりどりの通路が詰まった透明な球と「MazeSpire」の題字](docs/store/cover_630x500.png)
+
+作り直すとき(Python + Playwright。scratchpad などの作業フォルダで):
+1. `python docs/store/render_sphere.py index.html <作業フォルダ>/raw.png 5 stripe 22 0 1 0 0.6` で球を透明背景で撮る(引数: ステージ番号・スキン・玉を置く部品の番号・回転の軸と角度)。
+2. `cover.html` と `shoot_cover.py` を作業フォルダに写し、`python shoot_cover.py raw.png` で 2 つのサイズを書き出す。
+
 ## 仕組み
 - **物理**: 1/240 秒の固定刻み。玉は世界座標で動き、コースは回る剛体として扱います。
   - 当たりはコース座標で解きます(球対箱・球対トーラス・外殻の内側)。面の速度 ω×r も考えます。
